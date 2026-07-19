@@ -1,0 +1,11 @@
+Group,Variable,Mean,SD,Min,P25,Median,P75,Max
+Expertise,Player Elo,1636.74,368.23,443.0,1383.0,1654.0,1897.0,3044.0
+Decision time,Decision time (s),5.08,6.39,0.0,2.0,3.0,6.0,140.0
+,Log decision time,1.47,0.77,0.0,1.1,1.4,1.9,4.9
+,Remaining time (s),152.76,77.13,0.0,99.0,153.0,194.0,446.0
+Move quality,Best-move match (0/1),0.36,0.48,0.0,0.0,0.0,1.0,1.0
+,Centipawn loss (capped),79.39,150.11,0.0,3.0,33.0,88.0,1000.0
+Difficulty,Legal moves,30.4,12.08,2.0,25.0,33.0,39.0,84.0
+,"Evaluation gap (capped, cp)",78.02,158.32,0.0,9.0,27.0,70.0,1000.0
+,In check (0/1),0.07,0.25,0.0,0.0,0.0,0.0,1.0
+Computation,"VOC (capped, cp)",57.84,125.18,0.0,0.0,23.0,64.0,1000.0

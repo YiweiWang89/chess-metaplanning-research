@@ -1,0 +1,25 @@
+# ---- Data (too large for GitHub; kept locally only) ----
+Dataset/Raw Data/
+Dataset/*.csv.gz
+Dataset/*.zst
+*.csv.gz
+*.zst
+*.pgn
+
+# ---- Python virtual env & caches ----
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# ---- Node (docx build tooling) ----
+node_modules/
+package.json
+package-lock.json
+
+# ---- OS / editor cruft ----
+.DS_Store
+.vscode/*.log
+
+# ---- Large binary docs (optional; comment out to include) ----
+# *.docx
