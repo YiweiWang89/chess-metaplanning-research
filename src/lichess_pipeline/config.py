@@ -1,0 +1,152 @@
+"""Typed configuration loading with conservative validation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+
+@dataclass(frozen=True)
+class SourceConfig:
+    base_url: str
+    months: tuple[str, ...]
+    download_backend: str = "https"
+    verify_sha256: bool = True
+    request_timeout_seconds: int = 60
+    monthly_metadata: dict[str, dict[str, int | str | None]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.download_backend not in {"https", "torrent"}:
+            raise ValueError("source.download_backend must be 'https' or 'torrent'")
+        for month in self.months:
+            validate_month(month)
+
+
+@dataclass(frozen=True)
+class PathsConfig:
+    raw: Path = Path("data/raw")
+    interim: Path = Path("data/interim")
+    processed: Path = Path("data/processed")
+    manifests: Path = Path("data/manifests")
+    logs: Path = Path("data/logs")
+
+
+@dataclass(frozen=True)
+class SamplingConfig:
+    strategy: str = "stratified_reservoir"
+    random_seed: int = 20260719
+    target_games_per_month: int | None = None
+    target_games_per_time_control: int | None = None
+    allocation: str = "equal"
+    elo_bands: tuple[int, ...] = (0, 1200, 1600, 2000, 10000)
+    oversample_groups: dict[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.strategy not in {"stratified_reservoir", "census"}:
+            raise ValueError("unsupported sampling.strategy")
+        if self.allocation not in {"equal", "proportional"}:
+            raise ValueError("sampling.allocation must be equal or proportional")
+        targets = (self.target_games_per_month, self.target_games_per_time_control)
+        if any(target is not None and target <= 0 for target in targets):
+            raise ValueError("sampling targets must be positive or null")
+        if len(self.elo_bands) < 2 or tuple(sorted(self.elo_bands)) != self.elo_bands:
+            raise ValueError("sampling.elo_bands must contain increasing boundaries")
+        if any(weight <= 0 for weight in self.oversample_groups.values()):
+            raise ValueError("oversampling multipliers must be positive")
+
+
+@dataclass(frozen=True)
+class FilterConfig:
+    standard_chess_only: bool = True
+    rated_only: bool = True
+    require_clock_data: bool = True
+    allow_correspondence: bool = False
+    allow_unknown_time_control: bool = False
+    minimum_completed_plies: int = 30
+    exclude_first_player_moves: int = 15
+    exclude_one_legal_move_positions: bool = True
+    remove_premove_like_moves: bool = True
+    premove_threshold_seconds: float = 0.10
+    exclude_abnormal_clock_records: bool = True
+    clock_rounding_tolerance_seconds: float = 0.10
+    extreme_elo_low: int = 400
+    extreme_elo_high: int = 3500
+    retain_flagged_moves: bool = True
+
+    def __post_init__(self) -> None:
+        if self.minimum_completed_plies < 0 or self.exclude_first_player_moves < 0:
+            raise ValueError("move-count filter thresholds must be nonnegative")
+        if self.premove_threshold_seconds < 0 or self.clock_rounding_tolerance_seconds < 0:
+            raise ValueError("clock thresholds must be nonnegative")
+
+
+@dataclass(frozen=True)
+class OutputConfig:
+    parquet_batch_rows: int = 50_000
+    parquet_row_group_rows: int = 100_000
+    compression: str = "zstd"
+    write_inspection_csv_rows: int = 0
+
+
+@dataclass(frozen=True)
+class PrivacyConfig:
+    hash_usernames: bool = False
+    salt_environment_variable: str = "LICHESS_RESEARCH_HASH_SALT"
+    retain_game_ids: bool = True
+    retain_site_urls: bool = True
+
+
+@dataclass(frozen=True)
+class ResearchConfig:
+    source: SourceConfig
+    paths: PathsConfig = field(default_factory=PathsConfig)
+    sampling: SamplingConfig = field(default_factory=SamplingConfig)
+    filters: FilterConfig = field(default_factory=FilterConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
+    privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
+    config_path: Path | None = None
+
+
+def validate_month(month: str) -> str:
+    try:
+        year, number = month.split("-", maxsplit=1)
+    except ValueError as exc:
+        raise ValueError(f"invalid month {month!r}; expected YYYY-MM") from exc
+    if len(year) != 4 or not year.isdigit() or len(number) != 2 or not number.isdigit():
+        raise ValueError(f"invalid month {month!r}; expected YYYY-MM")
+    if not 1 <= int(number) <= 12:
+        raise ValueError(f"invalid month number in {month!r}")
+    return month
+
+
+def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
+    value = data.get(name, {})
+    if not isinstance(value, dict):
+        raise ValueError(f"configuration section {name!r} must be a mapping")
+    return value
+
+
+def load_config(path: str | Path = "config/research.yaml") -> ResearchConfig:
+    config_path = Path(path).resolve()
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(raw, dict):
+        raise ValueError("configuration root must be a mapping")
+    root = config_path.parent.parent
+    paths_data = _section(raw, "paths")
+    paths = PathsConfig(**{key: (root / value).resolve() for key, value in paths_data.items()})
+    source_data = _section(raw, "source")
+    source_data["months"] = tuple(source_data.get("months", ()))
+    sampling_data = _section(raw, "sampling")
+    sampling_data["elo_bands"] = tuple(sampling_data.get("elo_bands", ()))
+    return ResearchConfig(
+        source=SourceConfig(**source_data),
+        paths=paths,
+        sampling=SamplingConfig(**sampling_data),
+        filters=FilterConfig(**_section(raw, "filters")),
+        output=OutputConfig(**_section(raw, "output")),
+        privacy=PrivacyConfig(**_section(raw, "privacy")),
+        config_path=config_path,
+    )

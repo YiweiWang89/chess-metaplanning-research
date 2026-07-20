@@ -1,0 +1,560 @@
+"""Safe command-line interface for planning, acquisition, cleaning, and validation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+import shutil
+import sqlite3
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import pyarrow.dataset as ds
+
+from lichess_pipeline.checksums import parse_sha256sums, sha256_file, verify_sha256
+from lichess_pipeline.config import ResearchConfig, load_config, validate_month
+from lichess_pipeline.download import download_artifact, plan_artifacts
+from lichess_pipeline.manifests import RunManifest, configuration_hash, load_manifest
+from lichess_pipeline.pgn_parser import ParsedGame, iter_parsed_games
+from lichess_pipeline.quality_checks import (
+    validate_move,
+    validate_parquet_schema,
+    write_quality_report,
+)
+from lichess_pipeline.sampling import Reservoir, StratifiedReservoir
+from lichess_pipeline.schemas import GAME_SCHEMA, MOVE_SCHEMA
+from lichess_pipeline.stream import open_pgn_text
+from lichess_pipeline.writer import PartitionedParquetWriter, write_schema_metadata
+
+LOGGER = logging.getLogger("lichess_pipeline")
+
+
+def _months(values: list[str] | None, cfg: ResearchConfig) -> tuple[str, ...]:
+    months = tuple(values or cfg.source.months)
+    return tuple(validate_month(month) for month in months)
+
+
+def _configure_logging(level: str, log_path: Path | None = None) -> None:
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if log_path:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(log_path, encoding="utf-8"))
+    logging.basicConfig(
+        level=getattr(logging, level.upper()),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        handlers=handlers,
+        force=True,
+    )
+
+
+def command_plan(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    artifacts = plan_artifacts(cfg, _months(args.months, cfg))
+    print("Lichess monthly database plan (no network activity)")
+    for artifact in artifacts:
+        print(f"- {artifact.month}: {artifact.url}")
+        print(f"  torrent: {artifact.torrent_url}")
+        print(f"  destination: {artifact.local_path}")
+    print("Pass 1 counts month/time-control/speed/Elo/clock coverage.")
+    print("Pass 2 applies deterministic exact stratified allocations.")
+    print("One-pass reservoirs require memory proportional to the requested sample; two passes")
+    print("double decompression/runtime but provide exact allocations and inclusion probabilities.")
+    print("Current implementation uses one-pass deterministic reservoirs when a target is set,")
+    print("and streaming census mode when both configured targets are null.")
+    return 0
+
+
+def command_download(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    for artifact in plan_artifacts(cfg, _months(args.months, cfg)):
+        download_artifact(cfg, artifact, dry_run=args.dry_run)
+    return 0
+
+
+def command_verify(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    checksums: dict[str, str] = {}
+    if args.checksums_file:
+        checksums = parse_sha256sums(Path(args.checksums_file).read_text(encoding="utf-8"))
+    failures = 0
+    for artifact in plan_artifacts(cfg, _months(args.months, cfg)):
+        if not artifact.local_path.exists():
+            LOGGER.error("missing source file: %s", artifact.local_path)
+            failures += 1
+            continue
+        expected = checksums.get(artifact.filename)
+        if expected:
+            ok, observed = verify_sha256(artifact.local_path, expected)
+            print(f"{artifact.filename}: {'OK' if ok else 'FAILED'} {observed}")
+            failures += int(not ok)
+        else:
+            size = artifact.local_path.stat().st_size
+            print(f"{artifact.filename}: exists ({size} bytes); no expected checksum supplied")
+    return int(failures > 0)
+
+
+def _apply_sampling_metadata(parsed: ParsedGame, probability: float, weight: float) -> None:
+    parsed.game["sampling_probability"] = probability
+    parsed.game["sampling_weight"] = weight
+    for row in parsed.moves_flagged:
+        row["sampling_probability"] = probability
+        row["sampling_weight"] = weight
+
+
+def _writers(root: Path, cfg: ResearchConfig, run_id: str) -> tuple[PartitionedParquetWriter, ...]:
+    def build(path: Path, schema: Any, partitions: tuple[str, ...]) -> PartitionedParquetWriter:
+        return PartitionedParquetWriter(
+            path,
+            schema,
+            partitions,
+            batch_rows=cfg.output.parquet_batch_rows,
+            row_group_rows=cfg.output.parquet_row_group_rows,
+            compression=cfg.output.compression,
+            run_id=run_id,
+        )
+
+    return (
+        build(root / "games", GAME_SCHEMA, ("source_month",)),
+        build(
+            root / "moves_flagged",
+            MOVE_SCHEMA,
+            ("source_month", "analysis_time_control_group"),
+        ),
+        build(
+            root / "moves_analysis",
+            MOVE_SCHEMA,
+            ("source_month", "analysis_time_control_group"),
+        ),
+    )
+
+
+def _write_parsed(parsed: ParsedGame, writers: tuple[PartitionedParquetWriter, ...]) -> None:
+    games, flagged, analysis = writers
+    games.write(parsed.game)
+    for move in parsed.moves_flagged:
+        flagged.write(move)
+        if move["analysis_included"]:
+            analysis.write(move)
+
+
+def _publish_staging(staging: Path, processed: Path) -> list[str]:
+    published: list[str] = []
+    for source in staging.rglob("*.parquet"):
+        relative = source.relative_to(staging)
+        destination = processed / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        source.replace(destination)
+        published.append(str(destination))
+    return published
+
+
+def _process_month(
+    cfg: ResearchConfig,
+    month: str,
+    source: Path,
+    staging: Path,
+    run_id: str,
+    max_games: int | None,
+) -> tuple[list[str], dict[str, int]]:
+    writers = _writers(staging, cfg, run_id)
+    counters: Counter[str] = Counter()
+    capacity = cfg.sampling.target_games_per_time_control or cfg.sampling.target_games_per_month
+    reservoir: StratifiedReservoir[ParsedGame] | None = None
+    if capacity:
+
+        def stratum_capacity(stratum: str) -> int:
+            multiplier = 1.0
+            for group, factor in cfg.sampling.oversample_groups.items():
+                if f"group={group}" in stratum:
+                    multiplier = factor
+                    break
+            return max(1, math.ceil(capacity * multiplier))
+
+        reservoir = StratifiedReservoir(stratum_capacity, cfg.sampling.random_seed)
+    dedupe_path = staging.parent / "seen-game-ids.sqlite"
+    dedupe_path.parent.mkdir(parents=True, exist_ok=True)
+    dedupe = sqlite3.connect(dedupe_path)
+    dedupe.execute("CREATE TABLE IF NOT EXISTS game_ids (game_id TEXT PRIMARY KEY)")
+
+    def retain(parsed: ParsedGame) -> None:
+        _write_parsed(parsed, writers)
+        counters["games_retained"] += 1
+        counters["moves_flagged_written"] += len(parsed.moves_flagged)
+        counters["moves_retained"] += len(parsed.moves_analysis)
+        counters[f"games_by_group:{parsed.game['analysis_time_control_group']}"] += 1
+        for move in parsed.moves_flagged:
+            for reason in move["exclusion_reasons"]:
+                counters[f"exclusions:{reason}"] += 1
+
+    with open_pgn_text(source) as stream:
+        for parsed in iter_parsed_games(
+            stream, cfg, source_path=source, source_month=month, max_games=max_games
+        ):
+            counters["games_encountered"] += 1
+            counters["moves_encountered"] += len(parsed.moves_flagged)
+            try:
+                dedupe.execute("INSERT INTO game_ids VALUES (?)", (parsed.game["game_id"],))
+            except sqlite3.IntegrityError:
+                counters["duplicate_games_excluded"] += 1
+                continue
+            if reservoir:
+                stratum = (
+                    "group="
+                    + parsed.game["analysis_time_control_group"]
+                    + "|tc="
+                    + parsed.game["time_control_raw"]
+                    if cfg.sampling.target_games_per_time_control
+                    else month
+                )
+                reservoir.consider(stratum, parsed)
+            else:
+                retain(parsed)
+    if reservoir:
+        for sampled in reservoir.results():
+            _apply_sampling_metadata(
+                sampled.item, sampled.inclusion_probability, sampled.sampling_weight
+            )
+            retain(sampled.item)
+    for writer in writers:
+        writer.close()
+    files = [str(path) for writer in writers for path in writer.files]
+    dedupe.commit()
+    dedupe.close()
+    return files, dict(counters)
+
+
+def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    months = _months(args.months, cfg)
+    artifacts = plan_artifacts(cfg, months)
+    missing = [artifact.local_path for artifact in artifacts if not artifact.local_path.exists()]
+    if missing:
+        message = "source files are absent:\n" + "\n".join(f"  {path}" for path in missing)
+        if args.dry_run:
+            print(f"DRY RUN: {message}")
+            return 0
+        raise FileNotFoundError(message + "\nRun the explicit download command later, then verify.")
+    if args.dry_run:
+        print(
+            "DRY RUN: all inputs exist; would stream, parse, filter, and write partitioned Parquet"
+        )
+        return 0
+
+    checkpoint = cfg.paths.manifests / "checkpoint.json"
+    if args.resume:
+        if not checkpoint.exists():
+            raise FileNotFoundError("--resume requested but no checkpoint exists")
+        manifest = load_manifest(checkpoint)
+    else:
+        manifest = RunManifest(
+            configuration_hash=configuration_hash(cfg.config_path),
+            random_seed=cfg.sampling.random_seed,
+        )
+    _configure_logging(args.log_level, cfg.paths.logs / f"{manifest.run_id}.log")
+    completed = set(manifest.completed_months)
+    for artifact in artifacts:
+        if artifact.month in completed:
+            LOGGER.info("resume: skipping completed month %s", artifact.month)
+            continue
+        staging = cfg.paths.interim / manifest.run_id / artifact.month
+        if staging.exists():
+            shutil.rmtree(staging)
+        observed_sha256 = sha256_file(artifact.local_path) if cfg.source.verify_sha256 else None
+        if (
+            observed_sha256 is not None
+            and artifact.expected_sha256 is not None
+            and observed_sha256.lower() != artifact.expected_sha256.lower()
+        ):
+            raise RuntimeError(f"SHA-256 mismatch for {artifact.filename}")
+        if cfg.source.verify_sha256 and artifact.expected_sha256 is None:
+            LOGGER.warning(
+                "computed SHA-256 for %s but no expected value is configured",
+                artifact.filename,
+            )
+        files, counters = _process_month(
+            cfg, artifact.month, artifact.local_path, staging, manifest.run_id, args.max_games
+        )
+        manifest.output_files.extend(_publish_staging(staging, cfg.paths.processed))
+        for key, value in counters.items():
+            manifest.counters[key] = manifest.counters.get(key, 0) + value
+        manifest.output_row_counts = {
+            "games": manifest.counters.get("games_retained", 0),
+            "moves_flagged": manifest.counters.get("moves_flagged_written", 0),
+            "moves_analysis": manifest.counters.get("moves_retained", 0),
+        }
+        manifest.breakdowns = {
+            "time_control_group": {
+                key.removeprefix("games_by_group:"): value
+                for key, value in manifest.counters.items()
+                if key.startswith("games_by_group:")
+            },
+            "exclusions": {
+                key.removeprefix("exclusions:"): value
+                for key, value in manifest.counters.items()
+                if key.startswith("exclusions:")
+            },
+        }
+        manifest.inputs.append(
+            {
+                "month": artifact.month,
+                "filename": artifact.filename,
+                "source_url": artifact.url,
+                "size_bytes": artifact.local_path.stat().st_size,
+                "expected_size_bytes": artifact.compressed_size,
+                "expected_games": artifact.expected_games,
+                "expected_sha256": artifact.expected_sha256,
+                "observed_sha256": observed_sha256,
+            }
+        )
+        manifest.completed_months.append(artifact.month)
+        manifest.write(checkpoint)
+        LOGGER.info("completed %s; staged files=%d", artifact.month, len(files))
+    manifest.finish()
+    schema_path = write_schema_metadata(cfg.paths.processed)
+    manifest.output_files.append(str(schema_path))
+    final_manifest = cfg.paths.manifests / f"manifest-{manifest.run_id}.json"
+    manifest.write(final_manifest)
+    if checkpoint.exists():
+        checkpoint.unlink()
+    print(final_manifest)
+    return 0
+
+
+def command_inspect(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    source = Path(args.input).resolve()
+    if not source.exists():
+        raise FileNotFoundError(source)
+    games: list[dict[str, Any]] = []
+    moves = 0
+    with open_pgn_text(source) as stream:
+        for parsed in iter_parsed_games(
+            stream, cfg, source_path=source, source_month=args.month, max_games=args.max_games
+        ):
+            games.append(parsed.game)
+            moves += len(parsed.moves_flagged)
+    print(json.dumps({"games": len(games), "moves": moves, "sample": games[:2]}, indent=2))
+    return 0
+
+
+def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    games_path = cfg.paths.processed / "games"
+    moves_path = cfg.paths.processed / "moves_flagged"
+    if not games_path.exists() or not moves_path.exists():
+        raise FileNotFoundError("processed game and move datasets are required")
+    counters: dict[str, Counter[Any]] = {
+        "games_by_month": Counter(),
+        "moves_by_month": Counter(),
+        "exact_time_controls": Counter(),
+        "time_control_categories": Counter(),
+        "base_seconds": Counter(),
+        "increment_seconds": Counter(),
+        "terminations": Counter(),
+        "exclusions": Counter(),
+    }
+    elo_sample = Reservoir[float](100_000, cfg.sampling.random_seed)
+    decision_sample = Reservoir[float](100_000, cfg.sampling.random_seed + 1)
+    group_decisions: dict[str, Reservoir[float]] = {}
+    move_totals: Counter[str] = Counter()
+    for batch in ds.dataset(games_path, format="parquet", partitioning="hive").to_batches(
+        columns=[
+            "source_month",
+            "time_control_raw",
+            "analysis_time_control_group",
+            "base_seconds",
+            "increment_seconds",
+            "white_elo",
+            "black_elo",
+            "termination",
+            "parse_warning_count",
+        ]
+    ):
+        for row in batch.to_pylist():
+            counters["games_by_month"][row["source_month"]] += 1
+            counters["exact_time_controls"][row["time_control_raw"]] += 1
+            counters["time_control_categories"][row["analysis_time_control_group"]] += 1
+            counters["base_seconds"][row["base_seconds"]] += 1
+            counters["increment_seconds"][row["increment_seconds"]] += 1
+            counters["terminations"][row["termination"]] += 1
+            move_totals["parse_warnings"] += row["parse_warning_count"] or 0
+            for elo in (row["white_elo"], row["black_elo"]):
+                if elo is not None:
+                    elo_sample.consider(float(elo))
+    for batch in ds.dataset(moves_path, format="parquet", partitioning="hive").to_batches(
+        columns=[
+            "source_month",
+            "analysis_time_control_group",
+            "decision_time_seconds",
+            "clock_data_available",
+            "clock_anomaly",
+            "premove_like",
+            "opening_exclusion",
+            "flag_only_one_legal_move",
+            "flag_extreme_elo",
+            "exclusion_reasons",
+        ]
+    ):
+        for row in batch.to_pylist():
+            counters["moves_by_month"][row["source_month"]] += 1
+            move_totals["moves"] += 1
+            move_totals["missing_clock"] += int(not row["clock_data_available"])
+            move_totals["clock_anomaly"] += int(row["clock_anomaly"])
+            move_totals["premove_like"] += int(row["premove_like"])
+            move_totals["opening_exclusions"] += int(row["opening_exclusion"])
+            move_totals["forced_move_exclusions"] += int(row["flag_only_one_legal_move"])
+            move_totals["extreme_elo_warnings"] += int(row["flag_extreme_elo"])
+            counters["exclusions"].update(row["exclusion_reasons"] or [])
+            decision = row["decision_time_seconds"]
+            if decision is not None:
+                decision_sample.consider(decision)
+                group = row["analysis_time_control_group"]
+                group_decisions.setdefault(
+                    group,
+                    Reservoir(25_000, cfg.sampling.random_seed + len(group_decisions) + 10),
+                ).consider(decision)
+
+    def quantiles(values: list[float]) -> dict[str, float | None]:
+        ordered = sorted(values)
+        if not ordered:
+            return {name: None for name in ("p01", "p05", "p25", "p50", "p75", "p95", "p99")}
+        return {
+            name: ordered[round((len(ordered) - 1) * probability)]
+            for name, probability in {
+                "p01": 0.01,
+                "p05": 0.05,
+                "p25": 0.25,
+                "p50": 0.50,
+                "p75": 0.75,
+                "p95": 0.95,
+                "p99": 0.99,
+            }.items()
+        }
+
+    total_moves = move_totals["moves"]
+    rate_denominator = total_moves or 1
+    serializable: dict[str, Any] = {key: dict(value) for key, value in counters.items()}
+    serializable.update(
+        {
+            "elo_quantiles_approximate": quantiles(elo_sample.items),
+            "decision_time_quantiles_approximate": quantiles(decision_sample.items),
+            "decision_time_quantiles_by_group_approximate": {
+                group: quantiles(reservoir.items) for group, reservoir in group_decisions.items()
+            },
+            "missing_clock_rate": move_totals["missing_clock"] / rate_denominator,
+            "clock_anomaly_rate": move_totals["clock_anomaly"] / rate_denominator,
+            "premove_like_rate": move_totals["premove_like"] / rate_denominator,
+            "opening_exclusions": move_totals["opening_exclusions"],
+            "forced_move_exclusions": move_totals["forced_move_exclusions"],
+            "extreme_elo_warnings": move_totals["extreme_elo_warnings"],
+            "parse_warnings": move_totals["parse_warnings"],
+            "quantile_method": "deterministic reservoir; up to 100000 overall/25000 per group",
+        }
+    )
+    json_output = cfg.paths.manifests / "latest-summary.json"
+    markdown_output = cfg.paths.manifests / "latest-summary.md"
+    write_quality_report(serializable, json_output, markdown_output)
+    print(json.dumps(serializable, indent=2))
+    return 0
+
+
+def command_validate(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    errors: list[str] = []
+    targets = (("games", "games"), ("moves_flagged", "moves"), ("moves_analysis", "moves"))
+    for directory, expected in targets:
+        path = cfg.paths.processed / directory
+        if not path.exists():
+            errors.append(f"missing_dataset:{directory}")
+        else:
+            errors.extend(
+                f"{directory}:{error}" for error in validate_parquet_schema(path, expected)
+            )
+    moves_path = cfg.paths.processed / "moves_flagged"
+    uniqueness_db = cfg.paths.interim / "validation-keys.sqlite"
+    uniqueness_db.parent.mkdir(parents=True, exist_ok=True)
+    if uniqueness_db.exists():
+        uniqueness_db.unlink()
+    connection = sqlite3.connect(uniqueness_db)
+    connection.execute("CREATE TABLE game_keys (game_id TEXT PRIMARY KEY)")
+    connection.execute(
+        "CREATE TABLE move_keys (game_id TEXT, ply INTEGER, PRIMARY KEY(game_id, ply))"
+    )
+    games_path = cfg.paths.processed / "games"
+    if games_path.exists():
+        for batch in ds.dataset(games_path, format="parquet", partitioning="hive").to_batches(
+            columns=["game_id"]
+        ):
+            for game_id in batch.column(0).to_pylist():
+                try:
+                    connection.execute("INSERT INTO game_keys VALUES (?)", (game_id,))
+                except sqlite3.IntegrityError:
+                    errors.append(f"duplicate_game_id:{game_id}")
+    if moves_path.exists():
+        for batch in ds.dataset(moves_path, format="parquet", partitioning="hive").to_batches():
+            previous: dict[str, int] = {}
+            for row in batch.to_pylist():
+                game_id = row["game_id"]
+                try:
+                    connection.execute("INSERT INTO move_keys VALUES (?, ?)", (game_id, row["ply"]))
+                except sqlite3.IntegrityError:
+                    errors.append(f"duplicate_game_ply:{game_id}:{row['ply']}")
+                errors.extend(validate_move(row, previous.get(game_id)))
+                previous[game_id] = row["ply"]
+                if len(errors) >= args.max_errors:
+                    break
+            if len(errors) >= args.max_errors:
+                break
+    connection.close()
+    uniqueness_db.unlink(missing_ok=True)
+    report = {"valid": not errors, "errors": errors[: args.max_errors]}
+    print(json.dumps(report, indent=2))
+    return int(bool(errors))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="lichess-pipeline")
+    parser.add_argument("--config", default="config/research.yaml")
+    parser.add_argument(
+        "--log-level", default="INFO", choices=("DEBUG", "INFO", "WARNING", "ERROR")
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("plan", "download", "verify", "clean"):
+        command = sub.add_parser(name)
+        command.add_argument("--months", nargs="+")
+        if name in {"download", "clean"}:
+            command.add_argument("--dry-run", action="store_true")
+    sub.choices["verify"].add_argument("--checksums-file")
+    sub.choices["clean"].add_argument("--max-games", type=int)
+    sub.choices["clean"].add_argument("--resume", action="store_true")
+    inspect = sub.add_parser("inspect")
+    inspect.add_argument("--input", required=True)
+    inspect.add_argument("--month", default="synthetic")
+    inspect.add_argument("--max-games", type=int, default=20)
+    sub.add_parser("summarize")
+    validate = sub.add_parser("validate")
+    validate.add_argument("--max-errors", type=int, default=100)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    cfg = load_config(args.config)
+    _configure_logging(args.log_level)
+    commands = {
+        "plan": command_plan,
+        "download": command_download,
+        "verify": command_verify,
+        "clean": command_clean,
+        "inspect": command_inspect,
+        "summarize": command_summarize,
+        "validate": command_validate,
+    }
+    try:
+        code = commands[args.command](args, cfg)
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        LOGGER.error("%s", exc)
+        code = 2
+    raise SystemExit(code)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

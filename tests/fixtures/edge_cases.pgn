@@ -1,0 +1,106 @@
+[Event "Rated Classical game"]
+[Site "https://lichess.org/classic1"]
+[UTCDate "2026.04.01"]
+[White "LongThinker"]
+[Black "PatientPlayer"]
+[Result "1-0"]
+[WhiteElo "2100"]
+[BlackElo "2050"]
+[TimeControl "1800+0"]
+[Termination "Normal"]
+
+1. e4 { [%clk 0:29:50] } e5 { [%clk 0:29:45] } 2. Nf3 { [%clk 0:29:30] } Nc6 { [%clk 0:29:20] } 1-0
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/missing1"]
+[UTCDate "2026.04.02"]
+[White "NoClock"]
+[Black "MalformedClock"]
+[Result "*"]
+[WhiteElo "1400"]
+[BlackElo "1450"]
+[TimeControl "180+0"]
+[Termination "Abandoned"]
+
+1. e4 e5 { [%clk nonsense] } 2. Nf3 { [%clk 0:02:57] } *
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/anomaly1"]
+[UTCDate "2026.04.03"]
+[White "ClockJumper"]
+[Black "QuickPlayer"]
+[Result "0-1"]
+[WhiteElo "1500"]
+[BlackElo "1500"]
+[TimeControl "180+0"]
+[Termination "Time forfeit"]
+
+1. e4 { [%clk 0:03:00] } e5 { [%clk 0:03:00] } 2. Nf3 { [%clk 0:03:05] } Nc6 { [%clk 0:02:59] } 0-1
+
+[Event "Rated Chess960 game"]
+[Site "https://lichess.org/variant1"]
+[UTCDate "2026.04.04"]
+[White "VariantA"]
+[Black "VariantB"]
+[Result "1/2-1/2"]
+[WhiteElo "1600"]
+[BlackElo "1600"]
+[TimeControl "300+3"]
+[Variant "Chess960"]
+[Termination "Normal"]
+
+1. e4 { [%clk 0:05:01] } e5 { [%clk 0:05:00] } 1/2-1/2
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/duplicate"]
+[UTCDate "2026.04.05"]
+[White "DupA"]
+[Black "DupB"]
+[Result "1-0"]
+[WhiteElo "1500"]
+[BlackElo "1500"]
+[TimeControl "180+0"]
+[Termination "Normal"]
+
+1. e4 { [%clk 0:02:59] } e5 { [%clk 0:02:59] } 1-0
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/duplicate"]
+[UTCDate "2026.04.06"]
+[White "DupC"]
+[Black "DupD"]
+[Result "0-1"]
+[WhiteElo "1500"]
+[BlackElo "1500"]
+[TimeControl "180+0"]
+[Termination "Normal"]
+
+1. d4 { [%clk 0:02:59] } d5 { [%clk 0:02:59] } 0-1
+
+[Event "Rated Classical game"]
+[Site "https://lichess.org/promotion"]
+[SetUp "1"]
+[FEN "7k/P7/8/8/8/8/7K/8 w - - 0 1"]
+[White "Promoter"]
+[Black "Defender"]
+[WhiteElo "1800"]
+[BlackElo "1800"]
+[Result "1-0"]
+[TimeControl "1800+0"]
+[Termination "Normal"]
+
+1. a8=Q+ { [%clk 0:29:55] } Kh7 { [%clk 0:29:57] } 1-0
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/forced01"]
+[SetUp "1"]
+[FEN "r5r1/3bk3/1n2p3/p1pP3P/P7/2P2N2/nP1N1q1P/4RK2 w - - 0 43"]
+[White "ForcedMover"]
+[Black "Checker"]
+[WhiteElo "1700"]
+[BlackElo "1700"]
+[Result "0-1"]
+[TimeControl "180+0"]
+[Termination "Normal"]
+
+43. Kxf2 { [%clk 0:02:10] } 0-1

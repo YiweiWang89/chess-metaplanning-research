@@ -1,0 +1,57 @@
+# Preliminary defaults: every scientific threshold is intentionally configurable.
+source:
+  base_url: "https://database.lichess.org/standard"
+  months: ["2026-02", "2026-04", "2026-06"]
+  download_backend: "https"
+  verify_sha256: true
+  request_timeout_seconds: 60
+  # Fill from the official index/checksum file before a production run when available.
+  monthly_metadata: {}
+  # Example:
+  # monthly_metadata:
+  #   "2026-02": {compressed_size: null, expected_games: null, expected_sha256: null}
+
+paths:
+  raw: "data/raw"
+  interim: "data/interim"
+  processed: "data/processed"
+  manifests: "data/manifests"
+  logs: "data/logs"
+
+sampling:
+  strategy: "stratified_reservoir"
+  random_seed: 20260719
+  target_games_per_month: null
+  target_games_per_time_control: null
+  allocation: "equal"
+  elo_bands: [0, 1200, 1600, 2000, 10000]
+  oversample_groups: {Rapid: 1.0, Classical: 1.0}
+
+filters:
+  standard_chess_only: true
+  rated_only: true
+  require_clock_data: true
+  allow_correspondence: false
+  allow_unknown_time_control: false
+  minimum_completed_plies: 30
+  exclude_first_player_moves: 15
+  exclude_one_legal_move_positions: true
+  remove_premove_like_moves: true
+  premove_threshold_seconds: 0.10
+  exclude_abnormal_clock_records: true
+  clock_rounding_tolerance_seconds: 0.10
+  extreme_elo_low: 400
+  extreme_elo_high: 3500
+  retain_flagged_moves: true
+
+output:
+  parquet_batch_rows: 50000
+  parquet_row_group_rows: 100000
+  compression: "zstd"
+  write_inspection_csv_rows: 0
+
+privacy:
+  hash_usernames: false
+  salt_environment_variable: "LICHESS_RESEARCH_HASH_SALT"
+  retain_game_ids: true
+  retain_site_urls: true

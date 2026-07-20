@@ -5,6 +5,19 @@ Dataset/*.zst
 *.csv.gz
 *.zst
 *.pgn
+!tests/fixtures/*.pgn
+
+# ---- New streaming pipeline outputs (directories retained via .gitkeep) ----
+data/raw/*
+data/interim/*
+data/processed/*
+data/manifests/*
+data/logs/*
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+!data/manifests/.gitkeep
+!data/logs/.gitkeep
 
 # ---- Python virtual env & caches ----
 .venv/

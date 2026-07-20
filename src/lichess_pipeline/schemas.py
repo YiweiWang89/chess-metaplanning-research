@@ -1,0 +1,162 @@
+"""Stable Arrow schemas for game and move datasets."""
+
+from __future__ import annotations
+
+import pyarrow as pa
+
+
+def _fields(spec: list[tuple[str, pa.DataType]]) -> pa.Schema:
+    return pa.schema([pa.field(name, dtype, nullable=True) for name, dtype in spec])
+
+
+GAME_SCHEMA = _fields(
+    [
+        ("sample_month", pa.string()),
+        ("game_id", pa.string()),
+        ("site", pa.string()),
+        ("date", pa.string()),
+        ("utc_date", pa.string()),
+        ("utc_time", pa.string()),
+        ("round", pa.string()),
+        ("event", pa.string()),
+        ("rated", pa.bool_()),
+        ("variant", pa.string()),
+        ("result", pa.string()),
+        ("termination", pa.string()),
+        ("opening", pa.string()),
+        ("eco", pa.string()),
+        ("time_control_raw", pa.string()),
+        ("base_seconds", pa.int32()),
+        ("increment_seconds", pa.int32()),
+        ("estimated_duration_seconds", pa.int32()),
+        ("speed_category_lichess", pa.string()),
+        ("analysis_time_control_group", pa.string()),
+        ("has_increment", pa.bool_()),
+        ("white", pa.string()),
+        ("black", pa.string()),
+        ("white_elo", pa.int32()),
+        ("black_elo", pa.int32()),
+        ("white_rating_diff", pa.int32()),
+        ("black_rating_diff", pa.int32()),
+        ("total_plies", pa.int32()),
+        ("total_moves", pa.int32()),
+        ("clock_coverage_rate", pa.float64()),
+        ("parse_warning_count", pa.int32()),
+        ("source_file", pa.string()),
+        ("source_month", pa.string()),
+        ("sampling_stratum", pa.string()),
+        ("sampling_probability", pa.float64()),
+        ("sampling_weight", pa.float64()),
+    ]
+)
+
+
+MOVE_SCHEMA = _fields(
+    [
+        ("sample_month", pa.string()),
+        ("game_id", pa.string()),
+        ("site", pa.string()),
+        ("ply", pa.int32()),
+        ("move_number", pa.int32()),
+        ("color", pa.string()),
+        ("player", pa.string()),
+        ("opponent", pa.string()),
+        ("player_elo", pa.int32()),
+        ("opponent_elo", pa.int32()),
+        ("elo_diff", pa.int32()),
+        ("time_control_raw", pa.string()),
+        ("base_seconds", pa.int32()),
+        ("increment_seconds", pa.int32()),
+        ("estimated_duration_seconds", pa.int32()),
+        ("speed_category_lichess", pa.string()),
+        ("analysis_time_control_group", pa.string()),
+        ("has_increment", pa.bool_()),
+        ("fen_before", pa.string()),
+        ("fen_after", pa.string()),
+        ("san", pa.string()),
+        ("uci", pa.string()),
+        ("legal_moves_count", pa.int32()),
+        ("is_check_before", pa.bool_()),
+        ("is_capture", pa.bool_()),
+        ("is_castling", pa.bool_()),
+        ("is_promotion", pa.bool_()),
+        ("piece_moved", pa.string()),
+        ("captured_piece", pa.string()),
+        ("game_phase", pa.string()),
+        ("material_balance_before", pa.int32()),
+        ("clock_after_seconds", pa.float64()),
+        ("prior_clock_after_seconds", pa.float64()),
+        ("clock_before_estimated_seconds", pa.float64()),
+        ("decision_time_seconds", pa.float64()),
+        ("log_decision_time", pa.float64()),
+        ("decision_time_share_of_clock", pa.float64()),
+        ("premove_like", pa.bool_()),
+        ("clock_anomaly", pa.bool_()),
+        ("clock_anomaly_reason", pa.string()),
+        ("clock_data_available", pa.bool_()),
+        ("result", pa.string()),
+        ("termination", pa.string()),
+        ("opening", pa.string()),
+        ("eco", pa.string()),
+        ("source_file", pa.string()),
+        ("source_month", pa.string()),
+        ("sampling_stratum", pa.string()),
+        ("sampling_probability", pa.float64()),
+        ("sampling_weight", pa.float64()),
+        ("flag_only_one_legal_move", pa.bool_()),
+        ("flag_unrated", pa.bool_()),
+        ("flag_short_game", pa.bool_()),
+        ("flag_missing_clock", pa.bool_()),
+        ("flag_premove_like", pa.bool_()),
+        ("flag_malformed_timing", pa.bool_()),
+        ("flag_nonstandard_variant", pa.bool_()),
+        ("flag_correspondence", pa.bool_()),
+        ("flag_unfinished_or_abandoned", pa.bool_()),
+        ("flag_unusual_termination", pa.bool_()),
+        ("flag_extreme_elo", pa.bool_()),
+        ("flag_missing_elo", pa.bool_()),
+        ("opening_exclusion", pa.bool_()),
+        ("flag_clearly_decided_position", pa.bool_()),
+        ("analysis_included", pa.bool_()),
+        ("exclusion_reasons", pa.list_(pa.string())),
+    ]
+)
+
+
+ENGINE_ENRICHMENT_FIELDS = _fields(
+    [
+        ("game_id", pa.string()),
+        ("ply", pa.int32()),
+        ("stockfish_version", pa.string()),
+        ("engine_settings_json", pa.string()),
+        ("low_depth_best_move", pa.string()),
+        ("high_depth_best_move", pa.string()),
+        ("best_move_match", pa.bool_()),
+        ("player_move_evaluation_cp", pa.int32()),
+        ("centipawn_loss", pa.int32()),
+        ("evaluation_gap_cp", pa.int32()),
+        ("realized_voc_cp", pa.int32()),
+        ("expected_voc_proxy", pa.float64()),
+        ("engine_error", pa.string()),
+    ]
+)
+
+
+FIELD_DOCUMENTATION = {
+    field.name: f"Stored {field.name.replace('_', ' ')} value."
+    for field in list(GAME_SCHEMA) + list(MOVE_SCHEMA)
+}
+FIELD_DOCUMENTATION.update(
+    {
+        "game_id": "Lichess game identifier; primary game key.",
+        "ply": "One-based half-move index; unique with game_id.",
+        "time_control_raw": "Exact PGN TimeControl retained for future reclassification.",
+        "estimated_duration_seconds": "Lichess estimate: base + 40 times increment.",
+        "decision_time_seconds": "Elapsed time inferred from post-increment Lichess clocks.",
+        "decision_time_share_of_clock": "Decision seconds divided by estimated pre-move clock.",
+        "material_balance_before": "Active player's material minus opponent using 1/3/3/5/9.",
+        "game_phase": "Preliminary piece/material heuristic; not an engine assessment.",
+        "flag_clearly_decided_position": "Nullable placeholder for later engine enrichment.",
+        "sampling_weight": "Inverse inclusion probability within the sampling stratum.",
+    }
+)
