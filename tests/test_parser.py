@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from lichess_pipeline.pgn_parser import iter_parsed_games, player_decision_number
+from lichess_pipeline.pgn_parser import (
+    iter_parsed_games,
+    iter_systematic_parsed_games,
+    player_decision_number,
+)
 from lichess_pipeline.stream import open_pgn_text
 
 
@@ -20,6 +24,23 @@ def test_opening_threshold_counts_moves_by_each_player() -> None:
     assert player_decision_number(30) == 15
     assert player_decision_number(31) == 16
     assert player_decision_number(32) == 16
+
+
+def test_systematic_stream_only_parses_selected_games(config, fixture_dir: Path) -> None:
+    path = fixture_dir / "sample.pgn"
+    with open_pgn_text(path) as stream:
+        games = list(
+            iter_systematic_parsed_games(
+                stream,
+                config,
+                source_path=path,
+                source_month="2026-02",
+                expected_games=4,
+                target_games=2,
+            )
+        )
+    assert len(games) == 2
+    assert len({game.game["game_id"] for game in games}) == 2
 
 
 def test_parser_extracts_exact_clocks_and_board_features(config, fixture_dir: Path) -> None:

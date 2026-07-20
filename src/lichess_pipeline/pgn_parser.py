@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import logging
 import os
 import re
@@ -16,7 +17,7 @@ import chess.pgn
 from lichess_pipeline.clock import ClockTracker, parse_clock_comment
 from lichess_pipeline.config import ResearchConfig
 from lichess_pipeline.filters import analysis_ready
-from lichess_pipeline.sampling import elo_band, sampling_stratum
+from lichess_pipeline.sampling import elo_band, sampling_stratum, systematic_ordinals
 from lichess_pipeline.stream import stream_position
 from lichess_pipeline.time_controls import parse_time_control
 
@@ -326,3 +327,68 @@ def iter_parsed_games(
                 type(exc).__name__,
                 _sanitize(str(exc)),
             )
+
+
+def iter_systematic_parsed_games(
+    stream: TextIO,
+    cfg: ResearchConfig,
+    *,
+    source_path: Path,
+    source_month: str,
+    expected_games: int,
+    target_games: int,
+) -> Any:
+    """Scan every official PGN game but fully parse only systematic sample ordinals.
+
+    Official monthly standard dumps begin every game with an Event tag. Nonselected
+    game lines are discarded immediately, bounding memory while avoiding first-N bias.
+    """
+    selected_ordinals = systematic_ordinals(expected_games, target_games, cfg.sampling.random_seed)
+    ordinal = 0
+    selected = False
+    buffer: list[str] = []
+
+    def transform(lines: list[str], game_ordinal: int) -> ParsedGame | None:
+        try:
+            game = chess.pgn.read_game(io.StringIO("".join(lines)))
+            if game is None:
+                return None
+            return parse_game(
+                game,
+                cfg,
+                source_file=source_path.name,
+                source_month=source_month,
+                ordinal=game_ordinal,
+            )
+        except Exception as exc:
+            LOGGER.error(
+                "Selected game failure month=%s game=ordinal-%s reason=%s excerpt=%s",
+                source_month,
+                game_ordinal,
+                type(exc).__name__,
+                _sanitize(str(exc)),
+            )
+            return None
+
+    for line in stream:
+        if line.startswith('[Event "'):
+            if selected and buffer:
+                parsed = transform(buffer, ordinal)
+                if parsed is not None:
+                    yield parsed
+            ordinal += 1
+            selected = ordinal in selected_ordinals
+            buffer = [line] if selected else []
+        elif selected:
+            buffer.append(line)
+    if selected and buffer:
+        parsed = transform(buffer, ordinal)
+        if parsed is not None:
+            yield parsed
+    if ordinal != expected_games:
+        LOGGER.warning(
+            "official count mismatch month=%s expected=%s observed=%s",
+            source_month,
+            expected_games,
+            ordinal,
+        )

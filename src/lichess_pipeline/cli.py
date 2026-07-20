@@ -19,7 +19,11 @@ from lichess_pipeline.checksums import parse_sha256sums, sha256_file, verify_sha
 from lichess_pipeline.config import ResearchConfig, load_config, validate_month
 from lichess_pipeline.download import download_artifact, plan_artifacts
 from lichess_pipeline.manifests import RunManifest, configuration_hash, load_manifest
-from lichess_pipeline.pgn_parser import ParsedGame, iter_parsed_games
+from lichess_pipeline.pgn_parser import (
+    ParsedGame,
+    iter_parsed_games,
+    iter_systematic_parsed_games,
+)
 from lichess_pipeline.quality_checks import (
     validate_move,
     validate_parquet_schema,
@@ -156,10 +160,20 @@ def _process_month(
     staging: Path,
     run_id: str,
     max_games: int | None,
+    expected_games: int | None = None,
 ) -> tuple[list[str], dict[str, int]]:
     writers = _writers(staging, cfg, run_id)
     counters: Counter[str] = Counter()
-    capacity = cfg.sampling.target_games_per_time_control or cfg.sampling.target_games_per_month
+    systematic_target = (
+        cfg.sampling.target_games_per_month
+        if max_games is None
+        and cfg.sampling.target_games_per_time_control is None
+        and expected_games is not None
+        else None
+    )
+    capacity = cfg.sampling.target_games_per_time_control or (
+        None if systematic_target is not None else cfg.sampling.target_games_per_month
+    )
     reservoir: StratifiedReservoir[ParsedGame] | None = None
     if capacity:
 
@@ -188,10 +202,25 @@ def _process_month(
                 counters[f"exclusions:{reason}"] += 1
 
     with open_pgn_text(source) as stream:
-        for parsed in iter_parsed_games(
-            stream, cfg, source_path=source, source_month=month, max_games=max_games
-        ):
-            counters["games_encountered"] += 1
+        parsed_games = (
+            iter_systematic_parsed_games(
+                stream,
+                cfg,
+                source_path=source,
+                source_month=month,
+                expected_games=expected_games,
+                target_games=systematic_target,
+            )
+            if systematic_target is not None and expected_games is not None
+            else iter_parsed_games(
+                stream, cfg, source_path=source, source_month=month, max_games=max_games
+            )
+        )
+        if systematic_target is not None:
+            counters["games_encountered"] = expected_games or 0
+        for parsed in parsed_games:
+            if systematic_target is None:
+                counters["games_encountered"] += 1
             counters["moves_encountered"] += len(parsed.moves_flagged)
             try:
                 dedupe.execute("INSERT INTO game_ids VALUES (?)", (parsed.game["game_id"],))
@@ -209,6 +238,12 @@ def _process_month(
                 )
                 reservoir.consider(stratum, parsed)
             else:
+                if systematic_target is not None and expected_games:
+                    _apply_sampling_metadata(
+                        parsed,
+                        systematic_target / expected_games,
+                        expected_games / systematic_target,
+                    )
                 retain(parsed)
     if reservoir:
         for sampled in reservoir.results():
@@ -272,7 +307,13 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
                 artifact.filename,
             )
         files, counters = _process_month(
-            cfg, artifact.month, artifact.local_path, staging, manifest.run_id, args.max_games
+            cfg,
+            artifact.month,
+            artifact.local_path,
+            staging,
+            manifest.run_id,
+            args.max_games,
+            artifact.expected_games,
         )
         manifest.output_files.extend(_publish_staging(staging, cfg.paths.processed))
         for key, value in counters.items():
@@ -431,7 +472,10 @@ def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
 
     total_moves = move_totals["moves"]
     rate_denominator = total_moves or 1
-    serializable: dict[str, Any] = {key: dict(value) for key, value in counters.items()}
+    serializable: dict[str, Any] = {
+        key: {str(category): count for category, count in value.items()}
+        for key, value in counters.items()
+    }
     serializable.update(
         {
             "elo_quantiles_approximate": quantiles(elo_sample.items),

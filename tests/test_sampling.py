@@ -1,4 +1,9 @@
-from lichess_pipeline.sampling import Reservoir, StratifiedReservoir, allocate_targets
+from lichess_pipeline.sampling import (
+    Reservoir,
+    StratifiedReservoir,
+    allocate_targets,
+    systematic_ordinals,
+)
 
 
 def test_reservoir_is_deterministic_and_not_first_n() -> None:
@@ -34,3 +39,12 @@ def test_exact_allocations_support_equal_proportional_and_weights() -> None:
     }
     weighted = allocate_targets(populations, 20, allocation="proportional", weights={"Rapid": 9.0})
     assert weighted == {"Bullet": 10, "Rapid": 10}
+
+
+def test_systematic_ordinals_are_exact_spread_and_deterministic() -> None:
+    selected = systematic_ordinals(1_000, 25, 20260719)
+    assert len(selected) == 25
+    assert selected == systematic_ordinals(1_000, 25, 20260719)
+    assert min(selected) > 1
+    assert max(selected) < 1_000
+    assert systematic_ordinals(3, 5, 1) == {1, 2, 3}

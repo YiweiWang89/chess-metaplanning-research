@@ -30,6 +30,10 @@ def test_increment_and_colors_are_tracked_independently() -> None:
 def test_missing_malformed_and_impossible_increase() -> None:
     assert parse_clock_comment("no clock") == (None, "missing_clock")
     assert parse_clock_comment("[%clk nonsense]") == (None, "malformed_clock")
+    missing = ClockTracker(180, 0).observe("white", None, "missing_clock")
+    malformed = ClockTracker(180, 0).observe("white", None, "malformed_clock")
+    assert not missing.clock_anomaly
+    assert malformed.clock_anomaly
     tracker = ClockTracker(180, 0)
     tracker.observe("white", 179)
     bad = tracker.observe("white", 185)

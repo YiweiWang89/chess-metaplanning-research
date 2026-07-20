@@ -131,3 +131,17 @@ def allocate_targets(
         if not changed:
             break
     return {key: targets.get(key, 0) for key in populations}
+
+
+def systematic_ordinals(population: int, target: int, seed: int) -> set[int]:
+    """Choose an exactly sized, evenly spread deterministic sample of 1-based ordinals."""
+    if population < 0 or target < 0:
+        raise ValueError("population and target must be nonnegative")
+    if target >= population:
+        return set(range(1, population + 1))
+    if target == 0:
+        return set()
+    offset = random.Random(seed).random()
+    return {
+        min(population, int((index + offset) * population / target) + 1) for index in range(target)
+    }

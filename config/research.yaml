@@ -6,10 +6,19 @@ source:
   verify_sha256: true
   request_timeout_seconds: 60
   # Fill from the official index/checksum file before a production run when available.
-  monthly_metadata: {}
-  # Example:
-  # monthly_metadata:
-  #   "2026-02": {compressed_size: null, expected_games: null, expected_sha256: null}
+  monthly_metadata:
+    "2026-02":
+      compressed_size: 27755967701
+      expected_games: 84600043
+      expected_sha256: "feeffa53b5056b2776f8e2e6c638a83eaaa1d1ffbaa88f711299db6c2b156c01"
+    "2026-04":
+      compressed_size: 29325351334
+      expected_games: 89962564
+      expected_sha256: "a6dc976bda3e6f543929e9448420482f2fe827b09e16c1005ca9a6ef66e7336d"
+    "2026-06":
+      compressed_size: 28241946492
+      expected_games: 86483328
+      expected_sha256: "8fd81071f56511e7546cb77e38db5cf32f7e8a437fb906e26959cc064d8b1f79"
 
 paths:
   raw: "data/raw"
@@ -21,7 +30,7 @@ paths:
 sampling:
   strategy: "stratified_reservoir"
   random_seed: 20260719
-  target_games_per_month: null
+  target_games_per_month: 50000
   target_games_per_time_control: null
   allocation: "equal"
   elo_bands: [0, 1200, 1600, 2000, 10000]

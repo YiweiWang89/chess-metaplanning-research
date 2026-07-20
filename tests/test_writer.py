@@ -17,6 +17,7 @@ def test_synthetic_pipeline_writes_partitioned_parquet(
         staging,
         "test-run",
         max_games=4,
+        expected_games=None,
     )
     assert files
     assert counters["games_encountered"] == 4

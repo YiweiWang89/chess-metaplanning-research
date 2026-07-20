@@ -69,8 +69,18 @@ class ClockTracker:
     ) -> ClockResult:
         previous = self._previous[color]
         if clock_after is None:
+            anomaly = parse_error not in {None, "missing_clock"}
             return ClockResult(
-                None, previous, None, None, None, None, False, True, parse_error, False
+                None,
+                previous,
+                None,
+                None,
+                None,
+                None,
+                False,
+                anomaly,
+                parse_error,
+                False,
             )
         if not math.isfinite(clock_after) or clock_after < 0:
             return ClockResult(

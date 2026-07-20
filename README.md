@@ -92,17 +92,22 @@ derived official URLs -> explicit download -> SHA-256 verification
 
 `zstandard` exposes a decompression stream directly to the incremental PGN parser.
 Raw monthly files are never loaded into memory or fully expanded on disk. Parquet
-buffers are bounded by `output.parquet_batch_rows`. With configured reservoir
-sampling, memory grows with the requested sample, not the source month. When sampling
-targets are `null`, the pipeline operates in census mode and writes retained records
-incrementally; use `--max-games` for exploratory development.
+buffers are bounded by `output.parquet_batch_rows`. The default 50,000-game monthly
+sample uses official population counts to choose deterministic, evenly spread game
+ordinals. The raw stream is scanned once, but expensive PGN/board reconstruction is
+performed only for selected games. When sampling targets are `null`, the pipeline
+operates in census mode; use `--max-games` only for local development because first-N
+subsets are not research samples.
 
 ### Sampling
 
-The stable sampling stratum records month, research time-control group, exact
-base/increment combination, and broad mean-Elo band. Reservoir replacement uses a
-seed derived from the global random seed and stratum, so input-identical runs are
-reproducible and do not take the first N games.
+The production monthly sample chooses exactly 50,000 systematic ordinals from the
+official monthly game count using the configured seed. This avoids first-N ordering
+bias, bounds memory, and gives every ordinal the same documented inclusion
+probability and inverse-probability weight. The retained sampling stratum records
+month, research time-control group, exact base/increment combination, and broad
+mean-Elo band for analysis and future stratified designs. Configured per-control
+sampling instead uses deterministic reservoirs.
 
 The planning output describes the preferred exact two-pass design:
 
