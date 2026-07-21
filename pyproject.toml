@@ -23,6 +23,7 @@ dev = [
   "ruff>=0.8,<1",
   "types-PyYAML>=6.0",
 ]
+viewer = ["duckdb>=1.4,<2"]
 
 [project.scripts]
 lichess-pipeline = "lichess_pipeline.cli:main"

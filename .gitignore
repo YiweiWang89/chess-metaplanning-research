@@ -13,6 +13,8 @@ data/interim/*
 data/processed/*
 data/manifests/*
 data/logs/*
+data/*.duckdb
+data/*.duckdb.wal
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep

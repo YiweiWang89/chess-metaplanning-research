@@ -198,6 +198,20 @@ increment behavior, exact decision times, missing/malformed clocks, impossible c
 increases, missing Elo, time forfeit, draw, abandonment, Chess960, duplicates,
 castling, en passant, promotion, a forced move, and malformed movetext.
 
+## Visual data viewer
+
+After installing the optional `duckdb` Python package, launch a local browser-based
+viewer for all partitioned Parquet files with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[viewer]"
+.\.venv\Scripts\python.exe scripts\view_parquet.py
+```
+
+Keep the terminal open while using the viewer and press Enter there to stop it. Use
+`scripts\view_parquet.py --check` to verify the three views and print row counts
+without opening the UI.
+
 ```bash
 python -m ruff format --check src tests
 python -m ruff check src tests
