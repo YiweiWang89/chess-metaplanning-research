@@ -37,6 +37,7 @@ sampling:
   oversample_groups: {Rapid: 1.0, Classical: 1.0}
 
 filters:
+  analysis_time_control_groups: ["Blitz", "Rapid", "Classical"]
   standard_chess_only: true
   rated_only: true
   require_clock_data: true
@@ -52,6 +53,20 @@ filters:
   extreme_elo_low: 400
   extreme_elo_high: 3500
   retain_flagged_moves: true
+  # A game enters games_analysis only when this fraction of plies has clock data.
+  minimum_clock_coverage_rate: 1.0
+
+stockfish:
+  executable: "tools/stockfish/stockfish.exe"
+  download_url: "https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-windows-x86-64-avx2.zip"
+  expected_major_version: 18
+  low_depth: 8
+  high_depth: 18
+  threads: 1
+  hash_mb: 256
+  multipv: 2
+  mate_score_cp: 100000
+  cap_cp: 1000
 
 output:
   parquet_batch_rows: 50000

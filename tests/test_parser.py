@@ -64,6 +64,8 @@ def test_parser_handles_increment_missing_elo_and_en_passant(config, fixture_dir
     assert en_passant["is_capture"]
     assert en_passant["captured_piece"] == "pawn"
     assert games[2].moves_flagged[0]["flag_missing_elo"]
+    assert not games[2].game["analysis_included"]
+    assert "missing_elo" in games[2].game["exclusion_reasons"]
 
 
 def test_edge_flags_duplicates_promotion_and_malformed_input(config, fixture_dir: Path) -> None:

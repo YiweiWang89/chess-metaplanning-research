@@ -16,7 +16,7 @@ import chess.pgn
 
 from lichess_pipeline.clock import ClockTracker, parse_clock_comment
 from lichess_pipeline.config import ResearchConfig
-from lichess_pipeline.filters import analysis_ready
+from lichess_pipeline.filters import analysis_ready, game_analysis_ready
 from lichess_pipeline.sampling import elo_band, sampling_stratum, systematic_ordinals
 from lichess_pipeline.stream import stream_position
 from lichess_pipeline.time_controls import parse_time_control
@@ -198,7 +198,10 @@ def parse_game(
     clocks_found = 0
     standard = variant.lower() in {"standard", "from position"} and not board.chess960
     finished = result in {"1-0", "0-1", "1/2-1/2"}
-    usual_terminations = {"Normal", "Time forfeit", "Rules infraction", "Unknown", "Unterminated"}
+    usual_terminations = {"Normal", "Time forfeit", "Rules infraction"}
+    in_scope_time_control = (
+        control.analysis_time_control_group in cfg.filters.analysis_time_control_groups
+    )
     for ply, node in enumerate(nodes, start=1):
         move = node.move
         color = "white" if board.turn == chess.WHITE else "black"
@@ -237,6 +240,9 @@ def parse_game(
             "game_phase": classify_game_phase(board),
             "material_balance_before": material_balance(board, board.turn),
             **clock.__dict__,
+            "flag_bullet": control.analysis_time_control_group == "Bullet",
+            "flag_out_of_scope_time_control": not in_scope_time_control,
+            "flag_unknown_time_control": control.analysis_time_control_group == "Unknown",
             "flag_unrated": not rated,
             "flag_short_game": total_plies < cfg.filters.minimum_completed_plies,
             "flag_only_one_legal_move": legal_count == 1,
@@ -256,11 +262,9 @@ def parse_game(
         }
         board.push(move)
         row["fen_after"] = board.fen()
-        included, reasons = analysis_ready(row, cfg.filters)
-        row["analysis_included"] = included
-        row["exclusion_reasons"] = reasons
         flagged.append(row)
 
+    clock_coverage_rate = clocks_found / total_plies if total_plies else 0.0
     game_row = {
         **base_context,
         "date": headers.get("Date"),
@@ -278,9 +282,28 @@ def parse_game(
         "black_rating_diff": _integer(headers.get("BlackRatingDiff")),
         "total_plies": total_plies,
         "total_moves": (total_plies + 1) // 2,
-        "clock_coverage_rate": clocks_found / total_plies if total_plies else 0.0,
+        "clock_coverage_rate": clock_coverage_rate,
         "parse_warning_count": len(game.errors),
+        "flag_bullet": control.analysis_time_control_group == "Bullet",
+        "flag_correspondence": control.analysis_time_control_group == "Correspondence",
+        "flag_unknown_time_control": control.analysis_time_control_group == "Unknown",
+        "flag_out_of_scope_time_control": not in_scope_time_control,
+        "flag_unrated": not rated,
+        "flag_nonstandard_variant": not standard,
+        "flag_missing_clock": clock_coverage_rate < cfg.filters.minimum_clock_coverage_rate,
+        "flag_short_game": total_plies < cfg.filters.minimum_completed_plies,
+        "flag_unfinished_or_abandoned": not finished,
+        "flag_unusual_termination": termination not in usual_terminations,
+        "flag_missing_elo": white_elo is None or black_elo is None,
     }
+    game_included, game_reasons = game_analysis_ready(game_row, cfg.filters)
+    game_row["analysis_included"] = game_included
+    game_row["exclusion_reasons"] = game_reasons
+    for row in flagged:
+        evaluation_row = {**row, "game_exclusion_reasons": game_reasons}
+        included, reasons = analysis_ready(evaluation_row, cfg.filters)
+        row["analysis_included"] = included
+        row["exclusion_reasons"] = reasons
     return ParsedGame(game_row, flagged, [row for row in flagged if row["analysis_included"]])
 
 

@@ -11,7 +11,14 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from lichess_pipeline.schemas import FIELD_DOCUMENTATION, GAME_SCHEMA, MOVE_SCHEMA
+from lichess_pipeline.schemas import (
+    FIELD_DOCUMENTATION,
+    GAME_SCHEMA,
+    MOVE_SCHEMA,
+    MOVES_MODEL_ENRICHED_SCHEMA,
+    MOVES_MODEL_SCHEMA,
+    STOCKFISH_SCHEMA,
+)
 
 
 class PartitionedParquetWriter:
@@ -72,8 +79,13 @@ class PartitionedParquetWriter:
 def write_schema_metadata(processed_root: Path) -> Path:
     path = processed_root / "schemas.json"
     payload = {
-        "games": str(GAME_SCHEMA),
-        "moves": str(MOVE_SCHEMA),
+        "games_flagged": str(GAME_SCHEMA),
+        "games_analysis": str(GAME_SCHEMA),
+        "moves_flagged": str(MOVE_SCHEMA),
+        "moves_analysis": str(MOVE_SCHEMA),
+        "moves_model": str(MOVES_MODEL_SCHEMA),
+        "moves_stockfish": str(STOCKFISH_SCHEMA),
+        "moves_model_enriched": str(MOVES_MODEL_ENRICHED_SCHEMA),
         "field_documentation": FIELD_DOCUMENTATION,
         "engine_merge_key": ["game_id", "ply"],
     }

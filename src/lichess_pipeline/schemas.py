@@ -47,6 +47,19 @@ GAME_SCHEMA = _fields(
         ("sampling_stratum", pa.string()),
         ("sampling_probability", pa.float64()),
         ("sampling_weight", pa.float64()),
+        ("flag_bullet", pa.bool_()),
+        ("flag_correspondence", pa.bool_()),
+        ("flag_unknown_time_control", pa.bool_()),
+        ("flag_out_of_scope_time_control", pa.bool_()),
+        ("flag_unrated", pa.bool_()),
+        ("flag_nonstandard_variant", pa.bool_()),
+        ("flag_missing_clock", pa.bool_()),
+        ("flag_short_game", pa.bool_()),
+        ("flag_unfinished_or_abandoned", pa.bool_()),
+        ("flag_unusual_termination", pa.bool_()),
+        ("flag_missing_elo", pa.bool_()),
+        ("analysis_included", pa.bool_()),
+        ("exclusion_reasons", pa.list_(pa.string())),
     ]
 )
 
@@ -104,6 +117,9 @@ MOVE_SCHEMA = _fields(
         ("sampling_probability", pa.float64()),
         ("sampling_weight", pa.float64()),
         ("flag_only_one_legal_move", pa.bool_()),
+        ("flag_bullet", pa.bool_()),
+        ("flag_out_of_scope_time_control", pa.bool_()),
+        ("flag_unknown_time_control", pa.bool_()),
         ("flag_unrated", pa.bool_()),
         ("flag_short_game", pa.bool_()),
         ("flag_missing_clock", pa.bool_()),
@@ -123,28 +139,74 @@ MOVE_SCHEMA = _fields(
 )
 
 
-ENGINE_ENRICHMENT_FIELDS = _fields(
+MOVES_MODEL_SCHEMA = _fields(
     [
+        ("sample_month", pa.string()),
         ("game_id", pa.string()),
         ("ply", pa.int32()),
-        ("stockfish_version", pa.string()),
-        ("engine_settings_json", pa.string()),
-        ("low_depth_best_move", pa.string()),
-        ("high_depth_best_move", pa.string()),
-        ("best_move_match", pa.bool_()),
-        ("player_move_evaluation_cp", pa.int32()),
-        ("centipawn_loss", pa.int32()),
-        ("evaluation_gap_cp", pa.int32()),
-        ("realized_voc_cp", pa.int32()),
-        ("expected_voc_proxy", pa.float64()),
-        ("engine_error", pa.string()),
+        ("color", pa.string()),
+        ("player", pa.string()),
+        ("player_elo", pa.int32()),
+        ("opponent_elo", pa.int32()),
+        ("elo_diff", pa.int32()),
+        ("analysis_time_control_group", pa.string()),
+        ("base_seconds", pa.int32()),
+        ("increment_seconds", pa.int32()),
+        ("has_increment", pa.bool_()),
+        ("clock_before_estimated_seconds", pa.float64()),
+        ("clock_after_seconds", pa.float64()),
+        ("decision_time_seconds", pa.float64()),
+        ("log_decision_time", pa.float64()),
+        ("decision_time_share_of_clock", pa.float64()),
+        ("game_phase", pa.string()),
+        ("legal_moves_count", pa.int32()),
+        ("material_balance_before", pa.int32()),
+        ("fen_before", pa.string()),
+        ("uci", pa.string()),
+        ("sampling_probability", pa.float64()),
+        ("sampling_weight", pa.float64()),
+        ("source_month", pa.string()),
     ]
 )
 
 
+STOCKFISH_SCHEMA = _fields(
+    [
+        ("game_id", pa.string()),
+        ("ply", pa.int32()),
+        ("source_month", pa.string()),
+        ("sf_version", pa.string()),
+        ("sf_low_depth", pa.int32()),
+        ("sf_high_depth", pa.int32()),
+        ("sf_engine_settings_json", pa.string()),
+        ("sf_low_best_move", pa.string()),
+        ("sf_high_best_move", pa.string()),
+        ("sf_player_move_eval", pa.int32()),
+        ("sf_high_best_eval", pa.int32()),
+        ("sf_second_best_eval", pa.int32()),
+        ("sf_best_move_match", pa.bool_()),
+        ("sf_centipawn_loss", pa.int32()),
+        ("sf_centipawn_loss_capped", pa.int32()),
+        ("sf_eval_gap_cp", pa.int32()),
+        ("sf_eval_gap_cp_capped", pa.int32()),
+        ("sf_voc_cp", pa.int32()),
+        ("sf_voc_cp_capped", pa.int32()),
+        ("sf_error", pa.string()),
+    ]
+)
+
+MOVES_MODEL_ENRICHED_SCHEMA = pa.schema(list(MOVES_MODEL_SCHEMA) + list(STOCKFISH_SCHEMA)[3:])
+
+# Backward-compatible name for callers that imported the old placeholder schema.
+ENGINE_ENRICHMENT_FIELDS = STOCKFISH_SCHEMA
+
+
 FIELD_DOCUMENTATION = {
     field.name: f"Stored {field.name.replace('_', ' ')} value."
-    for field in list(GAME_SCHEMA) + list(MOVE_SCHEMA)
+    for field in list(GAME_SCHEMA)
+    + list(MOVE_SCHEMA)
+    + list(MOVES_MODEL_SCHEMA)
+    + list(STOCKFISH_SCHEMA)
 }
 FIELD_DOCUMENTATION.update(
     {
@@ -158,5 +220,12 @@ FIELD_DOCUMENTATION.update(
         "game_phase": "Preliminary piece/material heuristic; not an engine assessment.",
         "flag_clearly_decided_position": "Nullable placeholder for later engine enrichment.",
         "sampling_weight": "Inverse inclusion probability within the sampling stratum.",
+        "flag_out_of_scope_time_control": (
+            "Research group is not one of the configured confirmatory time controls."
+        ),
+        "sf_voc_cp": (
+            "High-depth best evaluation minus the high-depth evaluation of the low-depth "
+            "best move, from the mover's perspective."
+        ),
     }
 )

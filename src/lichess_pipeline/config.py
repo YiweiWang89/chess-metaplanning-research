@@ -60,6 +60,7 @@ class SamplingConfig:
 
 @dataclass(frozen=True)
 class FilterConfig:
+    analysis_time_control_groups: tuple[str, ...] = ("Blitz", "Rapid", "Classical")
     standard_chess_only: bool = True
     rated_only: bool = True
     require_clock_data: bool = True
@@ -75,8 +76,13 @@ class FilterConfig:
     extreme_elo_low: int = 400
     extreme_elo_high: int = 3500
     retain_flagged_moves: bool = True
+    minimum_clock_coverage_rate: float = 1.0
 
     def __post_init__(self) -> None:
+        if not self.analysis_time_control_groups:
+            raise ValueError("filters.analysis_time_control_groups must not be empty")
+        if not 0 <= self.minimum_clock_coverage_rate <= 1:
+            raise ValueError("filters.minimum_clock_coverage_rate must be between 0 and 1")
         if self.minimum_completed_plies < 0 or self.exclude_first_player_moves < 0:
             raise ValueError("move-count filter thresholds must be nonnegative")
         if self.premove_threshold_seconds < 0 or self.clock_rounding_tolerance_seconds < 0:
@@ -100,6 +106,31 @@ class PrivacyConfig:
 
 
 @dataclass(frozen=True)
+class StockfishConfig:
+    executable: Path = Path("tools/stockfish/stockfish.exe")
+    download_url: str = (
+        "https://github.com/official-stockfish/Stockfish/releases/download/"
+        "sf_18/stockfish-windows-x86-64-avx2.zip"
+    )
+    expected_major_version: int = 18
+    low_depth: int = 8
+    high_depth: int = 18
+    threads: int = 1
+    hash_mb: int = 256
+    multipv: int = 2
+    mate_score_cp: int = 100_000
+    cap_cp: int = 1_000
+
+    def __post_init__(self) -> None:
+        if self.low_depth <= 0 or self.high_depth <= self.low_depth:
+            raise ValueError("stockfish depths must satisfy 0 < low_depth < high_depth")
+        if self.threads <= 0 or self.hash_mb <= 0 or self.multipv < 2:
+            raise ValueError("invalid Stockfish resource settings")
+        if self.mate_score_cp <= 0 or self.cap_cp <= 0:
+            raise ValueError("Stockfish score limits must be positive")
+
+
+@dataclass(frozen=True)
 class ResearchConfig:
     source: SourceConfig
     paths: PathsConfig = field(default_factory=PathsConfig)
@@ -107,6 +138,7 @@ class ResearchConfig:
     filters: FilterConfig = field(default_factory=FilterConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
+    stockfish: StockfishConfig = field(default_factory=StockfishConfig)
     config_path: Path | None = None
 
 
@@ -141,12 +173,21 @@ def load_config(path: str | Path = "config/research.yaml") -> ResearchConfig:
     source_data["months"] = tuple(source_data.get("months", ()))
     sampling_data = _section(raw, "sampling")
     sampling_data["elo_bands"] = tuple(sampling_data.get("elo_bands", ()))
+    filters_data = _section(raw, "filters")
+    if "analysis_time_control_groups" in filters_data:
+        filters_data["analysis_time_control_groups"] = tuple(
+            filters_data["analysis_time_control_groups"]
+        )
+    stockfish_data = _section(raw, "stockfish")
+    if "executable" in stockfish_data:
+        stockfish_data["executable"] = (root / stockfish_data["executable"]).resolve()
     return ResearchConfig(
         source=SourceConfig(**source_data),
         paths=paths,
         sampling=SamplingConfig(**sampling_data),
-        filters=FilterConfig(**_section(raw, "filters")),
+        filters=FilterConfig(**filters_data),
         output=OutputConfig(**_section(raw, "output")),
         privacy=PrivacyConfig(**_section(raw, "privacy")),
+        stockfish=StockfishConfig(**stockfish_data),
         config_path=config_path,
     )

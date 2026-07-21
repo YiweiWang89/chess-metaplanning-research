@@ -10,7 +10,7 @@ For now:
 2. Add configuration, schemas, validation, tests, documentation, and dry-run capabilities.
 3. Test the parser only with small synthetic PGN fixtures created locally.
 4. Add commands that would later download and process the real data, but do not execute those commands.
-5. Do not run Stockfish evaluation yet.
+5. Keep Stockfish evaluation as a separate explicit stage; never start it during cleaning.
 6. Do not use the Lichess API to retrieve individual games. The eventual source must be the official monthly database files.
 
 ## Research objective
@@ -590,7 +590,12 @@ Write partitioned Parquet, not CSV, for the primary outputs.
 Suggested partitions:
 
 ```text
-data/processed/games/
+data/processed/games_flagged/
+  source_month=2026-02/
+  source_month=2026-04/
+  source_month=2026-06/
+
+data/processed/games_analysis/
   source_month=2026-02/
   source_month=2026-04/
   source_month=2026-06/
@@ -600,6 +605,17 @@ data/processed/moves_flagged/
   analysis_time_control_group=.../
 
 data/processed/moves_analysis/
+  source_month=.../
+  analysis_time_control_group=.../
+
+data/processed/moves_model/
+  source_month=.../
+  analysis_time_control_group=.../
+
+data/processed/moves_stockfish/
+  source_month=.../
+
+data/processed/moves_model_enriched/
   source_month=.../
   analysis_time_control_group=.../
 ```
@@ -682,9 +698,11 @@ Add assertions such as:
 
 Do not automatically drop observations merely because they trigger an extreme-value warning. Flag and report them first.
 
-## Stockfish compatibility
+## Stockfish enrichment
 
-Do not run Stockfish now, but design the move-level table so a later engine pipeline can add:
+Run official Stockfish 18 only through a separate explicit command. Keep engine results
+separate from behavioral data before producing a joined model-ready output. The engine
+pipeline adds:
 
 * Stockfish version;
 * engine settings;
@@ -700,13 +718,15 @@ Do not run Stockfish now, but design the move-level table so a later engine pipe
 
 Use `game_id + ply` as the engine-merge key.
 
-Create a placeholder module or interface for future engine enrichment, but do not implement expensive evaluation in this task unless only a stub is needed.
+Use configurable low/high depths, record exact settings and version, write row-level
+errors, support resumability without mixing settings, and preserve the original
+`moves_model` dataset.
 
 ## Time-control research requirements
 
 The cleaning pipeline must preserve enough information to test questions such as:
 
-1. Does the relationship between decision time and move quality vary across Bullet, Blitz, Rapid, and Classical chess?
+1. Does the relationship between decision time and move quality vary across Blitz, Rapid, and Classical chess? Bullet remains available in the flagged audit layer for exploratory checks.
 2. Do players allocate more time to high-value positions when more time is available?
 3. Does increment change time-allocation behavior?
 4. Does the same player adapt their allocation strategy across different time controls?

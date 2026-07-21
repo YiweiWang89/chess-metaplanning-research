@@ -16,8 +16,33 @@ def parquet_glob(dataset: str) -> str:
     return path.as_posix().replace("'", "''")
 
 
-def create_views(connection: duckdb.DuckDBPyConnection) -> None:
-    for name in ("moves_analysis", "games", "moves_flagged"):
+def available_datasets() -> list[str]:
+    preferred = [
+        "games_flagged",
+        "games_analysis",
+        "moves_flagged",
+        "moves_analysis",
+        "moves_model",
+        "moves_stockfish",
+        "moves_model_enriched",
+    ]
+    datasets = [
+        name
+        for name in preferred
+        if any((PROJECT_ROOT / "data" / "processed" / name).rglob("*.parquet"))
+    ]
+    # Compatibility with outputs created before games_flagged was introduced.
+    legacy_games = PROJECT_ROOT / "data" / "processed" / "games"
+    if "games_flagged" not in datasets and any(legacy_games.rglob("*.parquet")):
+        datasets.append("games")
+    return datasets
+
+
+def create_views(connection: duckdb.DuckDBPyConnection) -> list[str]:
+    datasets = available_datasets()
+    if not datasets:
+        raise FileNotFoundError("no processed Parquet datasets were found")
+    for name in datasets:
         connection.execute(
             f"""
             CREATE OR REPLACE VIEW {name} AS
@@ -25,6 +50,7 @@ def create_views(connection: duckdb.DuckDBPyConnection) -> None:
             FROM read_parquet('{parquet_glob(name)}', hive_partitioning = true)
             """
         )
+    return datasets
 
 
 def main() -> None:
@@ -37,10 +63,10 @@ def main() -> None:
     args = parser.parse_args()
 
     connection = duckdb.connect(str(DATABASE_PATH))
-    create_views(connection)
+    datasets = create_views(connection)
 
     if args.check:
-        for name in ("games", "moves_analysis", "moves_flagged"):
+        for name in datasets:
             count = connection.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
             print(f"{name}: {count:,} rows")
         return

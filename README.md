@@ -86,7 +86,9 @@ The path through the package is:
 derived official URLs -> explicit download -> SHA-256 verification
     -> streaming Zstandard decompression -> one-game-at-a-time python-chess parsing
     -> time-control/clock/board features -> named flags and exclusions
-    -> deterministic sampling -> buffered partitioned Parquet
+    -> deterministic sampling -> flagged audit Parquet
+    -> Blitz/Rapid/Classical analysis and model-ready Parquet
+    -> optional, separate Stockfish 18 enrichment
     -> manifests, summaries, and validation
 ```
 
@@ -154,7 +156,10 @@ Every scientific threshold is in `config/research.yaml`. Defaults are preliminar
 not final paper decisions. Parsing creates flags before filtering, including missing
 clock, premove-like time, malformed time, forced move, nonstandard variant,
 correspondence, unfinished game, unusual termination, missing/extreme Elo, and opening
-period. The clearly-decided flag is an empty Stockfish-stage placeholder.
+period. The clearly-decided flag is an empty Stockfish-stage placeholder. The
+confirmatory research groups are configured as Blitz, Rapid, and Classical. Bullet,
+Correspondence, and unknown controls remain in the flagged audit datasets with
+`flag_out_of_scope_time_control=true`; they never silently disappear.
 
 The opening default excludes the first 15 decisions **by each color** from the
 analysis-ready table. Those moves remain in `moves_flagged`. Phase classification is
@@ -167,16 +172,20 @@ player's perspective; it is descriptive and is not an engine evaluation.
 Primary outputs are stable-schema, Zstandard-compressed Parquet:
 
 ```text
-data/processed/games/source_month=YYYY-MM/
+data/processed/games_flagged/source_month=YYYY-MM/
+data/processed/games_analysis/source_month=YYYY-MM/
 data/processed/moves_flagged/source_month=YYYY-MM/analysis_time_control_group=.../
 data/processed/moves_analysis/source_month=YYYY-MM/analysis_time_control_group=.../
+data/processed/moves_model/source_month=YYYY-MM/analysis_time_control_group=.../
 ```
 
-`moves_flagged` is the minimally transformed move table with all flags.
-`moves_analysis` contains rows passing configured filters. `games` contains game-level
-headers, clock coverage, sampling probabilities, and weights. `schemas.json` records
-the Arrow contracts and selected field definitions. `game_id + ply` is unique within
-move outputs and is the future engine-enrichment key.
+`games_flagged` and `moves_flagged` retain all successfully parsed sampled observations
+and their exclusion reasons. `games_analysis` and `moves_analysis` contain only rows
+passing the configured criteria, including the Blitz/Rapid/Classical scope.
+`moves_model` is a narrower behavioral/position table for modeling and engine input.
+The analysis move table keeps the full flagged schema during development. `schemas.json`
+records the Arrow contracts and selected field definitions. `game_id + ply` is unique
+within move outputs and is the engine-enrichment key.
 
 Run manifests record code/config/runtime identity, input names and URLs, source sizes,
 counters, completed months, outputs, and elapsed time. Staging occurs under
@@ -228,12 +237,37 @@ Game IDs and URLs can be disabled independently. Researchers should publish only
 minimum identifiers necessary for reproducibility and follow their ethics/privacy
 review requirements.
 
-## Stockfish compatibility
+## Stockfish 18 enrichment
 
-No Stockfish evaluation is run here. `engine.py` and the Arrow enrichment schema reserve
-the `game_id + ply` interface for engine version/settings, low/high-depth moves,
-best-move match, player evaluation, centipawn loss, best/second gap, realized and
-expected VOC measures, and error status.
+Stockfish is a separate, explicit stage. Cleaning never starts an engine and the
+`stockfish` command never downloads one. Download the official Stockfish 18 build from
+<https://stockfishchess.org/download/>, place the executable at the path configured by
+`stockfish.executable`, and check the command on a tiny bounded sample first:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline stockfish --max-moves 10
+```
+
+The command refuses binaries whose UCI name does not identify as the configured major
+version (18). Low/high depths, threads, hash size, mate conversion, and caps live under
+`stockfish:` in `config/research.yaml`; common resource values also have CLI overrides:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline stockfish `
+  --low-depth 8 --high-depth 18 --threads 1 --hash-mb 256
+```
+
+It writes engine-only results to `data/processed/moves_stockfish/` and a joined copy to
+`data/processed/moves_model_enriched/`. It never overwrites `moves_model`. Both outputs
+are keyed by `game_id + ply`, include the exact engine identity/settings, and record
+row-level failures in `sf_error`. `--resume` skips keys already written, but refuses to
+mix different depth/resource settings or engine versions in one dataset.
+
+The high-depth best and second-best lines define the evaluation gap. Centipawn loss is
+the high-depth best evaluation minus the played move's high-depth root evaluation.
+Realized VOC is the high-depth best evaluation minus the high-depth root evaluation of
+the move preferred at low depth. All scores use the mover's perspective; mate scores
+use the configured centipawn conversion. Raw and capped forms are retained.
 
 ## Existing analysis
 

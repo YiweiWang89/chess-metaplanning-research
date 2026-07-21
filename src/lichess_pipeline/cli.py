@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ import pyarrow.dataset as ds
 from lichess_pipeline.checksums import parse_sha256sums, sha256_file, verify_sha256
 from lichess_pipeline.config import ResearchConfig, load_config, validate_month
 from lichess_pipeline.download import download_artifact, plan_artifacts
+from lichess_pipeline.engine import StockfishAnalyzer
 from lichess_pipeline.manifests import RunManifest, configuration_hash, load_manifest
 from lichess_pipeline.pgn_parser import (
     ParsedGame,
@@ -30,11 +32,26 @@ from lichess_pipeline.quality_checks import (
     write_quality_report,
 )
 from lichess_pipeline.sampling import Reservoir, StratifiedReservoir
-from lichess_pipeline.schemas import GAME_SCHEMA, MOVE_SCHEMA
+from lichess_pipeline.schemas import (
+    GAME_SCHEMA,
+    MOVE_SCHEMA,
+    MOVES_MODEL_ENRICHED_SCHEMA,
+    MOVES_MODEL_SCHEMA,
+    STOCKFISH_SCHEMA,
+)
 from lichess_pipeline.stream import open_pgn_text
 from lichess_pipeline.writer import PartitionedParquetWriter, write_schema_metadata
 
 LOGGER = logging.getLogger("lichess_pipeline")
+
+
+def _dataset_unique_values(dataset: ds.Dataset, column: str, limit: int = 2) -> set[Any]:
+    values: set[Any] = set()
+    for batch in dataset.to_batches(columns=[column]):
+        values.update(batch.column(0).to_pylist())
+        if len(values) >= limit:
+            break
+    return values
 
 
 def _months(values: list[str] | None, cfg: ResearchConfig) -> tuple[str, ...]:
@@ -119,7 +136,8 @@ def _writers(root: Path, cfg: ResearchConfig, run_id: str) -> tuple[PartitionedP
         )
 
     return (
-        build(root / "games", GAME_SCHEMA, ("source_month",)),
+        build(root / "games_flagged", GAME_SCHEMA, ("source_month",)),
+        build(root / "games_analysis", GAME_SCHEMA, ("source_month",)),
         build(
             root / "moves_flagged",
             MOVE_SCHEMA,
@@ -130,16 +148,24 @@ def _writers(root: Path, cfg: ResearchConfig, run_id: str) -> tuple[PartitionedP
             MOVE_SCHEMA,
             ("source_month", "analysis_time_control_group"),
         ),
+        build(
+            root / "moves_model",
+            MOVES_MODEL_SCHEMA,
+            ("source_month", "analysis_time_control_group"),
+        ),
     )
 
 
 def _write_parsed(parsed: ParsedGame, writers: tuple[PartitionedParquetWriter, ...]) -> None:
-    games, flagged, analysis = writers
-    games.write(parsed.game)
+    games_flagged, games_analysis, moves_flagged, moves_analysis, moves_model = writers
+    games_flagged.write(parsed.game)
+    if parsed.game["analysis_included"]:
+        games_analysis.write(parsed.game)
     for move in parsed.moves_flagged:
-        flagged.write(move)
+        moves_flagged.write(move)
         if move["analysis_included"]:
-            analysis.write(move)
+            moves_analysis.write(move)
+            moves_model.write({name: move.get(name) for name in MOVES_MODEL_SCHEMA.names})
 
 
 def _publish_staging(staging: Path, processed: Path) -> list[str]:
@@ -194,9 +220,14 @@ def _process_month(
     def retain(parsed: ParsedGame) -> None:
         _write_parsed(parsed, writers)
         counters["games_retained"] += 1
+        counters["games_analysis_retained"] += int(parsed.game["analysis_included"])
         counters["moves_flagged_written"] += len(parsed.moves_flagged)
         counters["moves_retained"] += len(parsed.moves_analysis)
         counters[f"games_by_group:{parsed.game['analysis_time_control_group']}"] += 1
+        if parsed.game["analysis_included"]:
+            counters[f"games_analysis_by_group:{parsed.game['analysis_time_control_group']}"] += 1
+        for reason in parsed.game["exclusion_reasons"]:
+            counters[f"game_exclusions:{reason}"] += 1
         for move in parsed.moves_flagged:
             for reason in move["exclusion_reasons"]:
                 counters[f"exclusions:{reason}"] += 1
@@ -291,6 +322,21 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
         if artifact.month in completed:
             LOGGER.info("resume: skipping completed month %s", artifact.month)
             continue
+        existing_partitions = [
+            cfg.paths.processed / dataset / f"source_month={artifact.month}"
+            for dataset in (
+                "games_flagged",
+                "games_analysis",
+                "moves_flagged",
+                "moves_analysis",
+                "moves_model",
+            )
+        ]
+        if any(any(path.rglob("*.parquet")) for path in existing_partitions):
+            raise RuntimeError(
+                f"processed output for {artifact.month} already exists; refusing to append "
+                "duplicate rows"
+            )
         staging = cfg.paths.interim / manifest.run_id / artifact.month
         if staging.exists():
             shutil.rmtree(staging)
@@ -319,15 +365,27 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
         for key, value in counters.items():
             manifest.counters[key] = manifest.counters.get(key, 0) + value
         manifest.output_row_counts = {
-            "games": manifest.counters.get("games_retained", 0),
+            "games_flagged": manifest.counters.get("games_retained", 0),
+            "games_analysis": manifest.counters.get("games_analysis_retained", 0),
             "moves_flagged": manifest.counters.get("moves_flagged_written", 0),
             "moves_analysis": manifest.counters.get("moves_retained", 0),
+            "moves_model": manifest.counters.get("moves_retained", 0),
         }
         manifest.breakdowns = {
             "time_control_group": {
                 key.removeprefix("games_by_group:"): value
                 for key, value in manifest.counters.items()
                 if key.startswith("games_by_group:")
+            },
+            "analysis_time_control_group": {
+                key.removeprefix("games_analysis_by_group:"): value
+                for key, value in manifest.counters.items()
+                if key.startswith("games_analysis_by_group:")
+            },
+            "game_exclusions": {
+                key.removeprefix("game_exclusions:"): value
+                for key, value in manifest.counters.items()
+                if key.startswith("game_exclusions:")
             },
             "exclusions": {
                 key.removeprefix("exclusions:"): value
@@ -378,7 +436,7 @@ def command_inspect(args: argparse.Namespace, cfg: ResearchConfig) -> int:
 
 
 def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
-    games_path = cfg.paths.processed / "games"
+    games_path = cfg.paths.processed / "games_flagged"
     moves_path = cfg.paths.processed / "moves_flagged"
     if not games_path.exists() or not moves_path.exists():
         raise FileNotFoundError("processed game and move datasets are required")
@@ -387,9 +445,11 @@ def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
         "moves_by_month": Counter(),
         "exact_time_controls": Counter(),
         "time_control_categories": Counter(),
+        "analysis_time_control_categories": Counter(),
         "base_seconds": Counter(),
         "increment_seconds": Counter(),
         "terminations": Counter(),
+        "game_exclusions": Counter(),
         "exclusions": Counter(),
     }
     elo_sample = Reservoir[float](100_000, cfg.sampling.random_seed)
@@ -407,6 +467,7 @@ def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             "black_elo",
             "termination",
             "parse_warning_count",
+            "exclusion_reasons",
         ]
     ):
         for row in batch.to_pylist():
@@ -416,10 +477,17 @@ def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             counters["base_seconds"][row["base_seconds"]] += 1
             counters["increment_seconds"][row["increment_seconds"]] += 1
             counters["terminations"][row["termination"]] += 1
+            counters["game_exclusions"].update(row["exclusion_reasons"] or [])
             move_totals["parse_warnings"] += row["parse_warning_count"] or 0
             for elo in (row["white_elo"], row["black_elo"]):
                 if elo is not None:
                     elo_sample.consider(float(elo))
+    games_analysis_path = cfg.paths.processed / "games_analysis"
+    if games_analysis_path.exists():
+        for batch in ds.dataset(
+            games_analysis_path, format="parquet", partitioning="hive"
+        ).to_batches(columns=["analysis_time_control_group"]):
+            counters["analysis_time_control_categories"].update(batch.column(0).to_pylist())
     for batch in ds.dataset(moves_path, format="parquet", partitioning="hive").to_batches(
         columns=[
             "source_month",
@@ -502,7 +570,17 @@ def command_summarize(args: argparse.Namespace, cfg: ResearchConfig) -> int:
 
 def command_validate(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     errors: list[str] = []
-    targets = (("games", "games"), ("moves_flagged", "moves"), ("moves_analysis", "moves"))
+    targets = (
+        ("games_flagged", "games"),
+        ("games_analysis", "games"),
+        ("moves_flagged", "moves"),
+        ("moves_analysis", "moves"),
+        ("moves_model", "moves_model"),
+    )
+    optional_targets = (
+        ("moves_stockfish", "moves_stockfish"),
+        ("moves_model_enriched", "moves_model_enriched"),
+    )
     for directory, expected in targets:
         path = cfg.paths.processed / directory
         if not path.exists():
@@ -511,6 +589,18 @@ def command_validate(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             errors.extend(
                 f"{directory}:{error}" for error in validate_parquet_schema(path, expected)
             )
+    optional_present = [
+        (directory, expected)
+        for directory, expected in optional_targets
+        if (cfg.paths.processed / directory).exists()
+    ]
+    if len(optional_present) == 1:
+        errors.append("incomplete_stockfish_output_pair")
+    for directory, expected in optional_present:
+        errors.extend(
+            f"{directory}:{error}"
+            for error in validate_parquet_schema(cfg.paths.processed / directory, expected)
+        )
     moves_path = cfg.paths.processed / "moves_flagged"
     uniqueness_db = cfg.paths.interim / "validation-keys.sqlite"
     uniqueness_db.parent.mkdir(parents=True, exist_ok=True)
@@ -521,7 +611,7 @@ def command_validate(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     connection.execute(
         "CREATE TABLE move_keys (game_id TEXT, ply INTEGER, PRIMARY KEY(game_id, ply))"
     )
-    games_path = cfg.paths.processed / "games"
+    games_path = cfg.paths.processed / "games_flagged"
     if games_path.exists():
         for batch in ds.dataset(games_path, format="parquet", partitioning="hive").to_batches(
             columns=["game_id"]
@@ -540,8 +630,36 @@ def command_validate(args: argparse.Namespace, cfg: ResearchConfig) -> int:
                     connection.execute("INSERT INTO move_keys VALUES (?, ?)", (game_id, row["ply"]))
                 except sqlite3.IntegrityError:
                     errors.append(f"duplicate_game_ply:{game_id}:{row['ply']}")
-                errors.extend(validate_move(row, previous.get(game_id)))
+                errors.extend(
+                    validate_move(
+                        row,
+                        previous.get(game_id),
+                        set(cfg.filters.analysis_time_control_groups),
+                    )
+                )
                 previous[game_id] = row["ply"]
+                if len(errors) >= args.max_errors:
+                    break
+            if len(errors) >= args.max_errors:
+                break
+    for directory in ("games_analysis", "moves_analysis"):
+        path = cfg.paths.processed / directory
+        if not path.exists():
+            continue
+        columns = ["analysis_included", "analysis_time_control_group", "exclusion_reasons"]
+        for batch in ds.dataset(path, format="parquet", partitioning="hive").to_batches(
+            columns=columns
+        ):
+            for row in batch.to_pylist():
+                if not row["analysis_included"]:
+                    errors.append(f"{directory}:excluded_row_present")
+                if (
+                    row["analysis_time_control_group"]
+                    not in cfg.filters.analysis_time_control_groups
+                ):
+                    errors.append(f"{directory}:out_of_scope_time_control")
+                if row["exclusion_reasons"]:
+                    errors.append(f"{directory}:nonempty_exclusion_reasons")
                 if len(errors) >= args.max_errors:
                     break
             if len(errors) >= args.max_errors:
@@ -553,6 +671,154 @@ def command_validate(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     return int(bool(errors))
 
 
+def command_stockfish(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    """Evaluate moves_model and append a separately reproducible engine layer."""
+    model_path = cfg.paths.processed / "moves_model"
+    stockfish_path = cfg.paths.processed / "moves_stockfish"
+    enriched_path = cfg.paths.processed / "moves_model_enriched"
+    if not model_path.exists():
+        raise FileNotFoundError("moves_model is required; run clean with the new dataset layers")
+    existing_outputs = [
+        path for path in (stockfish_path, enriched_path) if any(path.rglob("*.parquet"))
+    ]
+    if len(existing_outputs) == 1:
+        raise RuntimeError(
+            "incomplete Stockfish output pair; moves_stockfish and moves_model_enriched "
+            "must both be present or both be absent"
+        )
+    if existing_outputs and not args.resume:
+        raise RuntimeError(
+            "Stockfish output already exists; use --resume to skip completed game_id + ply keys"
+        )
+
+    for name in ("low_depth", "high_depth", "threads", "hash_mb", "max_moves"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            raise ValueError(f"--{name.replace('_', '-')} must be positive")
+    engine_cfg = replace(
+        cfg.stockfish,
+        low_depth=args.low_depth or cfg.stockfish.low_depth,
+        high_depth=args.high_depth or cfg.stockfish.high_depth,
+        threads=args.threads or cfg.stockfish.threads,
+        hash_mb=args.hash_mb or cfg.stockfish.hash_mb,
+    )
+    manifest = RunManifest(configuration_hash=configuration_hash(cfg.config_path))
+    stockfish_writer = PartitionedParquetWriter(
+        stockfish_path,
+        STOCKFISH_SCHEMA,
+        ("source_month",),
+        batch_rows=cfg.output.parquet_batch_rows,
+        row_group_rows=cfg.output.parquet_row_group_rows,
+        compression=cfg.output.compression,
+        run_id=manifest.run_id,
+    )
+    enriched_writer = PartitionedParquetWriter(
+        enriched_path,
+        MOVES_MODEL_ENRICHED_SCHEMA,
+        ("source_month", "analysis_time_control_group"),
+        batch_rows=cfg.output.parquet_batch_rows,
+        row_group_rows=cfg.output.parquet_row_group_rows,
+        compression=cfg.output.compression,
+        run_id=manifest.run_id,
+    )
+
+    completed_db = cfg.paths.interim / f"stockfish-completed-{manifest.run_id}.sqlite"
+    completed_db.parent.mkdir(parents=True, exist_ok=True)
+    completed = sqlite3.connect(completed_db)
+    completed.execute(
+        "CREATE TABLE completed (game_id TEXT, ply INTEGER, PRIMARY KEY(game_id, ply))"
+    )
+    if args.resume and stockfish_path.exists():
+        existing = ds.dataset(stockfish_path, format="parquet", partitioning="hive")
+        settings = _dataset_unique_values(existing, "sf_engine_settings_json")
+        if settings != {StockfishAnalyzer(engine_cfg).settings_json}:
+            raise RuntimeError(
+                "existing Stockfish rows use different settings; start a separate output "
+                "rather than mixing engine configurations"
+            )
+        for batch in existing.to_batches(columns=["game_id", "ply"]):
+            completed.executemany(
+                "INSERT OR IGNORE INTO completed VALUES (?, ?)",
+                zip(batch.column(0).to_pylist(), batch.column(1).to_pylist(), strict=True),
+            )
+        completed.commit()
+
+    processed = 0
+    skipped = 0
+    failures = 0
+    dataset = ds.dataset(model_path, format="parquet", partitioning="hive")
+    with StockfishAnalyzer(engine_cfg) as analyzer:
+        if args.resume and stockfish_path.exists():
+            versions = _dataset_unique_values(
+                ds.dataset(stockfish_path, format="parquet", partitioning="hive"),
+                "sf_version",
+            )
+            if versions != {analyzer.version}:
+                raise RuntimeError(
+                    "existing Stockfish rows were produced by a different engine version"
+                )
+        for batch in dataset.to_batches():
+            for move in batch.to_pylist():
+                if args.max_moves is not None and processed >= args.max_moves:
+                    break
+                key = (move["game_id"], move["ply"])
+                if completed.execute(
+                    "SELECT 1 FROM completed WHERE game_id = ? AND ply = ?", key
+                ).fetchone():
+                    skipped += 1
+                    continue
+                result = analyzer.analyze_move(move)
+                stockfish_writer.write(result)
+                enriched_writer.write(
+                    {
+                        **move,
+                        **{name: result.get(name) for name in STOCKFISH_SCHEMA.names[3:]},
+                    }
+                )
+                completed.execute("INSERT INTO completed VALUES (?, ?)", key)
+                processed += 1
+                failures += int(result["sf_error"] is not None)
+                if processed % 1000 == 0:
+                    completed.commit()
+                    LOGGER.info(
+                        "Stockfish progress processed=%d skipped=%d errors=%d",
+                        processed,
+                        skipped,
+                        failures,
+                    )
+            if args.max_moves is not None and processed >= args.max_moves:
+                break
+    stockfish_writer.close()
+    enriched_writer.close()
+    completed.commit()
+    completed.close()
+    completed_db.unlink(missing_ok=True)
+
+    manifest.inputs = [
+        {
+            "dataset": str(model_path),
+            "stockfish_version": analyzer.version,
+            "official_download_url": cfg.stockfish.download_url,
+            "settings": json.loads(analyzer.settings_json),
+        }
+    ]
+    manifest.counters = {"processed": processed, "skipped": skipped, "engine_errors": failures}
+    manifest.output_files = [
+        *(str(path) for path in stockfish_writer.files),
+        *(str(path) for path in enriched_writer.files),
+    ]
+    manifest.output_row_counts = {
+        "moves_stockfish": processed,
+        "moves_model_enriched": processed,
+    }
+    manifest.finish()
+    manifest_path = cfg.paths.manifests / f"stockfish-manifest-{manifest.run_id}.json"
+    manifest.write(manifest_path)
+    write_schema_metadata(cfg.paths.processed)
+    print(manifest_path)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lichess-pipeline")
     parser.add_argument("--config", default="config/research.yaml")
@@ -560,21 +826,36 @@ def build_parser() -> argparse.ArgumentParser:
         "--log-level", default="INFO", choices=("DEBUG", "INFO", "WARNING", "ERROR")
     )
     sub = parser.add_subparsers(dest="command", required=True)
+    command_help = {
+        "plan": "show configured monthly sources without network activity",
+        "download": "download explicitly selected monthly archives",
+        "verify": "verify local archives and optional SHA-256 checksums",
+        "clean": "create flagged, analysis-ready, and model-ready Parquet layers",
+    }
     for name in ("plan", "download", "verify", "clean"):
-        command = sub.add_parser(name)
+        command = sub.add_parser(name, help=command_help[name])
         command.add_argument("--months", nargs="+")
         if name in {"download", "clean"}:
             command.add_argument("--dry-run", action="store_true")
     sub.choices["verify"].add_argument("--checksums-file")
     sub.choices["clean"].add_argument("--max-games", type=int)
     sub.choices["clean"].add_argument("--resume", action="store_true")
-    inspect = sub.add_parser("inspect")
+    inspect = sub.add_parser("inspect", help="parse and print a bounded PGN sample")
     inspect.add_argument("--input", required=True)
     inspect.add_argument("--month", default="synthetic")
     inspect.add_argument("--max-games", type=int, default=20)
-    sub.add_parser("summarize")
-    validate = sub.add_parser("validate")
+    sub.add_parser("summarize", help="summarize processed flagged and analysis layers")
+    validate = sub.add_parser("validate", help="validate processed schemas and invariants")
     validate.add_argument("--max-errors", type=int, default=100)
+    stockfish = sub.add_parser(
+        "stockfish", help="run verified Stockfish 18 enrichment over moves_model"
+    )
+    stockfish.add_argument("--low-depth", type=int)
+    stockfish.add_argument("--high-depth", type=int)
+    stockfish.add_argument("--threads", type=int)
+    stockfish.add_argument("--hash-mb", type=int)
+    stockfish.add_argument("--max-moves", type=int)
+    stockfish.add_argument("--resume", action="store_true")
     return parser
 
 
@@ -591,6 +872,7 @@ def main(argv: list[str] | None = None) -> None:
         "inspect": command_inspect,
         "summarize": command_summarize,
         "validate": command_validate,
+        "stockfish": command_stockfish,
     }
     try:
         code = commands[args.command](args, cfg)

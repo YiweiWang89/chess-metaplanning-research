@@ -10,10 +10,20 @@ from typing import Any
 
 import pyarrow.dataset as ds
 
-from lichess_pipeline.schemas import GAME_SCHEMA, MOVE_SCHEMA
+from lichess_pipeline.schemas import (
+    GAME_SCHEMA,
+    MOVE_SCHEMA,
+    MOVES_MODEL_ENRICHED_SCHEMA,
+    MOVES_MODEL_SCHEMA,
+    STOCKFISH_SCHEMA,
+)
 
 
-def validate_move(row: dict[str, Any], previous_ply: int | None = None) -> list[str]:
+def validate_move(
+    row: dict[str, Any],
+    previous_ply: int | None = None,
+    valid_time_controls: set[str] | None = None,
+) -> list[str]:
     errors: list[str] = []
     decision = row.get("decision_time_seconds")
     if decision is not None and (not math.isfinite(decision) or decision < 0):
@@ -41,8 +51,9 @@ def validate_move(row: dict[str, Any], previous_ply: int | None = None) -> list[
     ):
         errors.append("incorrect_elo_diff")
     if row.get("analysis_included"):
-        if row.get("analysis_time_control_group") == "Unknown":
-            errors.append("analysis_unknown_time_control")
+        valid_groups = valid_time_controls or {"Blitz", "Rapid", "Classical"}
+        if row.get("analysis_time_control_group") not in valid_groups:
+            errors.append("analysis_out_of_scope_time_control")
         if not row.get("clock_data_available"):
             errors.append("analysis_missing_clock")
     return errors
@@ -61,7 +72,13 @@ def duplicate_errors(games: list[dict[str, Any]], moves: list[dict[str, Any]]) -
 
 def validate_parquet_schema(path: Path, expected: str) -> list[str]:
     schema = ds.dataset(path, format="parquet", partitioning="hive").schema
-    target = GAME_SCHEMA if expected == "games" else MOVE_SCHEMA
+    target = {
+        "games": GAME_SCHEMA,
+        "moves": MOVE_SCHEMA,
+        "moves_model": MOVES_MODEL_SCHEMA,
+        "moves_stockfish": STOCKFISH_SCHEMA,
+        "moves_model_enriched": MOVES_MODEL_ENRICHED_SCHEMA,
+    }[expected]
     missing = [field.name for field in target if field.name not in schema.names]
     return [f"missing_field:{name}" for name in missing]
 
