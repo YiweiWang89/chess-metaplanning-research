@@ -14,7 +14,9 @@ the standard rated monthly files at <https://database.lichess.org/standard/>:
 - `lichess_db_standard_rated_2026-04.pgn.zst`
 - `lichess_db_standard_rated_2026-06.pgn.zst`
 
-These files are very large. None was downloaded while implementing this pipeline.
+These files are very large. February is the only active month in the default
+configuration. Its raw compressed archive is retained locally; old processed Parquet
+outputs were removed before introducing the current dataset layers.
 
 ## Why multiple time controls?
 
@@ -37,41 +39,110 @@ python -m pip install -e ".[dev]"
 
 On Unix-like systems, activate with `source .venv/bin/activate`.
 
-## Safe command sequence
+## One-command pipeline
+
+The default configuration processes only February 2026. Before running the complete
+workflow, download the official Stockfish 18 executable and place it at:
+
+```text
+tools/stockfish/stockfish.exe
+```
+
+Rename/copy the extracted Windows binary to that path, or change `executable` in
+`config/stockfish.yaml`. A full run checks that the file exists before acquisition or
+cleaning, then the engine stage verifies that its UCI identity is Stockfish 18.
+
+Preview every stage without writing or downloading anything:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run --months 2026-02 --dry-run
+```
+
+Run the entire workflow:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run --months 2026-02
+```
+
+Because February is the configured default, this is equivalent:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run
+```
+
+The `run` command performs these stages in order:
+
+1. Use each local monthly archive, or download it when missing.
+2. Verify the configured SHA-256 checksum while cleaning.
+3. Create the five behavioral Parquet layers.
+4. Generate the quality summary and validate behavioral outputs.
+5. Run the verified Stockfish 18 executable over `moves_model`.
+6. Write `moves_stockfish` and `moves_model_enriched`, then validate again.
+
+Use `--no-download` when the command must fail rather than download a missing archive:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run `
+  --months 2026-02 `
+  --no-download
+```
+
+Resume a stopped workflow:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run `
+  --months 2026-02 `
+  --resume
+```
+
+`--resume` continues a cleaning checkpoint when one exists, skips already-complete
+behavioral layers, and skips Stockfish keys already written. Existing Stockfish output
+must use exactly the same engine version and settings.
+
+To build and validate only the behavioral datasets:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run `
+  --months 2026-02 `
+  --skip-stockfish
+```
+
+Depth 22 over a full move sample is computationally expensive. A bounded first engine
+run can be made with `--max-moves 10`; a later call with `--resume` continues the
+remaining moves. `--max-games` is only for development because it creates a first-N
+game subset in the normal output paths.
+
+## Individual commands
 
 Planning and local inspection perform no monthly-file download:
 
-```bash
-python -m lichess_pipeline plan
-python -m lichess_pipeline download --months 2026-02 2026-04 2026-06 --dry-run
-python -m lichess_pipeline clean --months 2026-02 2026-04 2026-06 --dry-run
-python -m lichess_pipeline inspect --input tests/fixtures/sample.pgn --max-games 10
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline plan
+.\.venv\Scripts\python.exe -m lichess_pipeline download --months 2026-02 --dry-run
+.\.venv\Scripts\python.exe -m lichess_pipeline clean --months 2026-02 --dry-run
+.\.venv\Scripts\python.exe -m lichess_pipeline inspect `
+  --input tests/fixtures/sample.pgn `
+  --max-games 10
 ```
 
-The following future commands are documented but were **not executed** for this work:
+The stages can still be run separately:
 
-```bash
-# Explicitly download the three official compressed monthly files.
-python -m lichess_pipeline download --months 2026-02 2026-04 2026-06
-
-# Verify against an official sha256sums.txt saved locally.
-python -m lichess_pipeline verify --months 2026-02 2026-04 2026-06 \
-  --checksums-file data/raw/sha256sums.txt
-
-# Development run bounded by games parsed per month.
-python -m lichess_pipeline clean --months 2026-02 --max-games 1000
-
-# Production processing, resume at a completed-month checkpoint if interrupted.
-python -m lichess_pipeline clean --months 2026-02 2026-04 2026-06
-python -m lichess_pipeline clean --months 2026-02 2026-04 2026-06 --resume
-python -m lichess_pipeline summarize
-python -m lichess_pipeline validate
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline verify --months 2026-02
+.\.venv\Scripts\python.exe -m lichess_pipeline clean --months 2026-02
+.\.venv\Scripts\python.exe -m lichess_pipeline summarize
+.\.venv\Scripts\python.exe -m lichess_pipeline validate
+.\.venv\Scripts\python.exe -m lichess_pipeline stockfish
 ```
 
-Global options such as `--config` and `--log-level` precede the subcommand:
+Global options precede the subcommand:
 
-```bash
-python -m lichess_pipeline --config config/research.yaml --log-level DEBUG plan
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline `
+  --config config/research.yaml `
+  --stockfish-config config/stockfish.yaml `
+  --log-level DEBUG `
+  run --months 2026-02
 ```
 
 The HTTPS backend is the default. Torrent URLs are planned and recorded; actual
@@ -249,12 +320,28 @@ Stockfish is a separate, explicit stage. Cleaning never starts an engine and the
 ```
 
 The command refuses binaries whose UCI name does not identify as the configured major
-version (18). Low/high depths, threads, hash size, mate conversion, and caps live under
-`stockfish:` in `config/research.yaml`; common resource values also have CLI overrides:
+version (18). Stockfish settings live in the dedicated
+`config/stockfish.yaml`, referenced by `stockfish_config` in
+`config/research.yaml`. The current defaults are:
+
+```yaml
+stockfish:
+  low_depth: 1
+  high_depth: 22
+  threads: 1
+  hash_mb: 256
+  multipv: 2
+  mate_score_cp: 100000
+  cap_cp: 1000
+```
+
+Low and high depth mean separate UCI searches for each position. Depth 1 is the
+low-computation baseline; depth 22 supplies the main move-quality evaluation. Resource
+values and depths can also be overridden for a single standalone engine run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline stockfish `
-  --low-depth 8 --high-depth 18 --threads 1 --hash-mb 256
+  --low-depth 1 --high-depth 22 --threads 1 --hash-mb 256
 ```
 
 It writes engine-only results to `data/processed/moves_stockfish/` and a joined copy to

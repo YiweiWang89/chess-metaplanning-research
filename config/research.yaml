@@ -1,7 +1,10 @@
 # Preliminary defaults: every scientific threshold is intentionally configurable.
+stockfish_config: "config/stockfish.yaml"
+
 source:
   base_url: "https://database.lichess.org/standard"
-  months: ["2026-02", "2026-04", "2026-06"]
+  # February remains the only active month until later months are intentionally enabled.
+  months: ["2026-02"]
   download_backend: "https"
   verify_sha256: true
   request_timeout_seconds: 60
@@ -55,18 +58,6 @@ filters:
   retain_flagged_moves: true
   # A game enters games_analysis only when this fraction of plies has clock data.
   minimum_clock_coverage_rate: 1.0
-
-stockfish:
-  executable: "tools/stockfish/stockfish.exe"
-  download_url: "https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-windows-x86-64-avx2.zip"
-  expected_major_version: 18
-  low_depth: 8
-  high_depth: 18
-  threads: 1
-  hash_mb: 256
-  multipv: 2
-  mate_score_cp: 100000
-  cap_cp: 1000
 
 output:
   parquet_batch_rows: 50000

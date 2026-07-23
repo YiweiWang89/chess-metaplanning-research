@@ -1,17 +1,21 @@
 Build a production-quality Python data acquisition and cleaning pipeline for our online-chess decision-making research project.
 
-## Important execution restriction
+## Execution safety
 
-Do not download the Lichess monthly datasets yet.
+Pipeline stages must run only through explicit CLI commands. Code changes and tests
+must not trigger monthly downloads, production cleaning, or Stockfish evaluation.
+The default active month is February 2026, and per-game Lichess API retrieval is not
+used.
 
-For now:
+The one-command workflow is:
 
-1. Write the complete pipeline.
-2. Add configuration, schemas, validation, tests, documentation, and dry-run capabilities.
-3. Test the parser only with small synthetic PGN fixtures created locally.
-4. Add commands that would later download and process the real data, but do not execute those commands.
-5. Keep Stockfish evaluation as a separate explicit stage; never start it during cleaning.
-6. Do not use the Lichess API to retrieve individual games. The eventual source must be the official monthly database files.
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline run --months 2026-02
+```
+
+It uses `config/research.yaml` for acquisition/cleaning and the referenced
+`config/stockfish.yaml` for engine settings. Stockfish remains a distinct stage even
+when orchestrated by `run`.
 
 ## Research objective
 
@@ -721,6 +725,9 @@ Use `game_id + ply` as the engine-merge key.
 Use configurable low/high depths, record exact settings and version, write row-level
 errors, support resumability without mixing settings, and preserve the original
 `moves_model` dataset.
+
+The current research defaults are low depth 1 and high depth 22. They are stored in
+`config/stockfish.yaml`, not hard-coded into the engine loop.
 
 ## Time-control research requirements
 

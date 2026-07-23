@@ -1,0 +1,14 @@
+# Stockfish is an explicit, separate stage after behavioral cleaning.
+# Depth 1 represents the low-computation baseline; depth 22 is the main
+# high-computation evaluation. Increasing high_depth can be extremely expensive.
+stockfish:
+  executable: "tools/stockfish/stockfish.exe"
+  download_url: "https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-windows-x86-64-avx2.zip"
+  expected_major_version: 18
+  low_depth: 1
+  high_depth: 22
+  threads: 1
+  hash_mb: 256
+  multipv: 2
+  mate_score_cp: 100000
+  cap_cp: 1000

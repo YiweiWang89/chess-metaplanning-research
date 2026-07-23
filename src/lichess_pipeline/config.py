@@ -113,8 +113,8 @@ class StockfishConfig:
         "sf_18/stockfish-windows-x86-64-avx2.zip"
     )
     expected_major_version: int = 18
-    low_depth: int = 8
-    high_depth: int = 18
+    low_depth: int = 1
+    high_depth: int = 22
     threads: int = 1
     hash_mb: int = 256
     multipv: int = 2
@@ -140,6 +140,7 @@ class ResearchConfig:
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
     stockfish: StockfishConfig = field(default_factory=StockfishConfig)
     config_path: Path | None = None
+    stockfish_config_path: Path | None = None
 
 
 def validate_month(month: str) -> str:
@@ -161,11 +162,19 @@ def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
     return value
 
 
-def load_config(path: str | Path = "config/research.yaml") -> ResearchConfig:
-    config_path = Path(path).resolve()
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+def _load_yaml_mapping(path: Path) -> dict[str, Any]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
-        raise ValueError("configuration root must be a mapping")
+        raise ValueError(f"configuration root must be a mapping: {path}")
+    return raw
+
+
+def load_config(
+    path: str | Path = "config/research.yaml",
+    stockfish_path: str | Path | None = None,
+) -> ResearchConfig:
+    config_path = Path(path).resolve()
+    raw = _load_yaml_mapping(config_path)
     root = config_path.parent.parent
     paths_data = _section(raw, "paths")
     paths = PathsConfig(**{key: (root / value).resolve() for key, value in paths_data.items()})
@@ -178,7 +187,18 @@ def load_config(path: str | Path = "config/research.yaml") -> ResearchConfig:
         filters_data["analysis_time_control_groups"] = tuple(
             filters_data["analysis_time_control_groups"]
         )
-    stockfish_data = _section(raw, "stockfish")
+    configured_stockfish_path = stockfish_path or raw.get("stockfish_config")
+    resolved_stockfish_path: Path | None = None
+    if configured_stockfish_path is not None:
+        candidate = Path(configured_stockfish_path)
+        resolved_stockfish_path = (
+            candidate.resolve() if stockfish_path else (root / candidate).resolve()
+        )
+        stockfish_raw = _load_yaml_mapping(resolved_stockfish_path)
+        stockfish_data = _section(stockfish_raw, "stockfish")
+    else:
+        # Backward compatibility for configurations that still embed this section.
+        stockfish_data = _section(raw, "stockfish")
     if "executable" in stockfish_data:
         stockfish_data["executable"] = (root / stockfish_data["executable"]).resolve()
     return ResearchConfig(
@@ -190,4 +210,5 @@ def load_config(path: str | Path = "config/research.yaml") -> ResearchConfig:
         privacy=PrivacyConfig(**_section(raw, "privacy")),
         stockfish=StockfishConfig(**stockfish_data),
         config_path=config_path,
+        stockfish_config_path=resolved_stockfish_path,
     )

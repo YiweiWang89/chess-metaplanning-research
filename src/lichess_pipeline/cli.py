@@ -104,7 +104,7 @@ def command_verify(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             LOGGER.error("missing source file: %s", artifact.local_path)
             failures += 1
             continue
-        expected = checksums.get(artifact.filename)
+        expected = checksums.get(artifact.filename) or artifact.expected_sha256
         if expected:
             ok, observed = verify_sha256(artifact.local_path, expected)
             print(f"{artifact.filename}: {'OK' if ok else 'FAILED'} {observed}")
@@ -113,6 +113,21 @@ def command_verify(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             size = artifact.local_path.stat().st_size
             print(f"{artifact.filename}: exists ({size} bytes); no expected checksum supplied")
     return int(failures > 0)
+
+
+def _months_fully_cleaned(cfg: ResearchConfig, months: tuple[str, ...]) -> bool:
+    datasets = (
+        "games_flagged",
+        "games_analysis",
+        "moves_flagged",
+        "moves_analysis",
+        "moves_model",
+    )
+    return all(
+        any((cfg.paths.processed / dataset / f"source_month={month}").rglob("*.parquet"))
+        for dataset in datasets
+        for month in months
+    )
 
 
 def _apply_sampling_metadata(parsed: ParsedGame, probability: float, weight: float) -> None:
@@ -800,6 +815,7 @@ def command_stockfish(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             "stockfish_version": analyzer.version,
             "official_download_url": cfg.stockfish.download_url,
             "settings": json.loads(analyzer.settings_json),
+            "stockfish_configuration_hash": configuration_hash(cfg.stockfish_config_path),
         }
     ]
     manifest.counters = {"processed": processed, "skipped": skipped, "engine_errors": failures}
@@ -819,9 +835,107 @@ def command_stockfish(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     return 0
 
 
+def command_run(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    """Run acquisition, cleaning, QC, and Stockfish as one explicit workflow."""
+    months = _months(args.months, cfg)
+    artifacts = plan_artifacts(cfg, months)
+    missing = [artifact for artifact in artifacts if not artifact.local_path.exists()]
+
+    if args.dry_run:
+        print("FULL PIPELINE DRY RUN (no files will be changed)")
+        for artifact in artifacts:
+            action = "use existing" if artifact.local_path.exists() else "download"
+            if args.no_download and not artifact.local_path.exists():
+                action = "ERROR: missing and --no-download was supplied"
+            print(f"- acquire: {action} {artifact.local_path}")
+        print("- verify: configured SHA-256 during cleaning")
+        print(f"- clean: {', '.join(months)} -> five behavioral Parquet layers")
+        print("- summarize and validate behavioral layers")
+        if args.skip_stockfish:
+            print("- Stockfish: skipped by --skip-stockfish")
+        else:
+            executable_status = "found" if cfg.stockfish.executable.is_file() else "MISSING"
+            print(
+                "- Stockfish: "
+                f"depth {cfg.stockfish.low_depth}/{cfg.stockfish.high_depth} "
+                f"using {cfg.stockfish.executable} ({executable_status})"
+            )
+            print("- validate behavioral and Stockfish outputs")
+        return int(bool(missing and args.no_download))
+
+    if not args.skip_stockfish and not cfg.stockfish.executable.is_file():
+        raise FileNotFoundError(
+            f"Stockfish executable not found: {cfg.stockfish.executable}. "
+            "Install official Stockfish 18 or use --skip-stockfish."
+        )
+    for name in ("max_games", "max_moves", "max_errors"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            raise ValueError(f"--{name.replace('_', '-')} must be positive")
+    if missing and args.no_download:
+        paths = "\n".join(f"  {artifact.local_path}" for artifact in missing)
+        raise FileNotFoundError(f"required source archives are missing:\n{paths}")
+    for artifact in missing:
+        LOGGER.info("full pipeline: downloading missing source %s", artifact.filename)
+        download_artifact(cfg, artifact, dry_run=False)
+
+    checkpoint = cfg.paths.manifests / "checkpoint.json"
+    already_cleaned = _months_fully_cleaned(cfg, months)
+    if args.resume and already_cleaned and not checkpoint.exists():
+        LOGGER.info("full pipeline: behavioral layers already complete; skipping clean")
+    else:
+        clean_args = argparse.Namespace(
+            months=list(months),
+            dry_run=False,
+            max_games=args.max_games,
+            resume=args.resume and checkpoint.exists(),
+            log_level=args.log_level,
+        )
+        code = command_clean(clean_args, cfg)
+        if code:
+            return code
+
+    code = command_summarize(argparse.Namespace(), cfg)
+    if code:
+        return code
+    code = command_validate(argparse.Namespace(max_errors=args.max_errors), cfg)
+    if code:
+        return code
+
+    if not args.skip_stockfish:
+        stockfish_outputs_exist = all(
+            any(path.rglob("*.parquet"))
+            for path in (
+                cfg.paths.processed / "moves_stockfish",
+                cfg.paths.processed / "moves_model_enriched",
+            )
+        )
+        stockfish_args = argparse.Namespace(
+            low_depth=None,
+            high_depth=None,
+            threads=None,
+            hash_mb=None,
+            max_moves=args.max_moves,
+            resume=args.resume and stockfish_outputs_exist,
+        )
+        code = command_stockfish(stockfish_args, cfg)
+        if code:
+            return code
+        code = command_validate(argparse.Namespace(max_errors=args.max_errors), cfg)
+        if code:
+            return code
+
+    print("Full pipeline completed successfully.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lichess-pipeline")
     parser.add_argument("--config", default="config/research.yaml")
+    parser.add_argument(
+        "--stockfish-config",
+        help="override the Stockfish YAML referenced by the research configuration",
+    )
     parser.add_argument(
         "--log-level", default="INFO", choices=("DEBUG", "INFO", "WARNING", "ERROR")
     )
@@ -856,13 +970,33 @@ def build_parser() -> argparse.ArgumentParser:
     stockfish.add_argument("--hash-mb", type=int)
     stockfish.add_argument("--max-moves", type=int)
     stockfish.add_argument("--resume", action="store_true")
+    run = sub.add_parser(
+        "run",
+        help="run download-if-needed, cleaning, QC, and Stockfish enrichment",
+    )
+    run.add_argument("--months", nargs="+")
+    run.add_argument("--dry-run", action="store_true")
+    run.add_argument(
+        "--no-download",
+        action="store_true",
+        help="require local source archives instead of downloading missing months",
+    )
+    run.add_argument(
+        "--skip-stockfish",
+        action="store_true",
+        help="stop after behavioral cleaning, summary, and validation",
+    )
+    run.add_argument("--resume", action="store_true")
+    run.add_argument("--max-games", type=int)
+    run.add_argument("--max-moves", type=int)
+    run.add_argument("--max-errors", type=int, default=100)
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, args.stockfish_config)
     _configure_logging(args.log_level)
     commands = {
         "plan": command_plan,
@@ -873,6 +1007,7 @@ def main(argv: list[str] | None = None) -> None:
         "summarize": command_summarize,
         "validate": command_validate,
         "stockfish": command_stockfish,
+        "run": command_run,
     }
     try:
         code = commands[args.command](args, cfg)
