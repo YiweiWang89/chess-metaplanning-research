@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -18,6 +19,14 @@ ENGINE_MERGE_KEY = ("game_id", "ply")
 
 class EngineEnricher(Protocol):
     def enrich(self, moves: Iterable[dict[str, Any]]) -> Iterable[dict[str, Any]]: ...
+
+
+def find_stockfish_executable(executable: Path) -> Path | None:
+    """Resolve an explicit path or a command name available through PATH."""
+    if executable.is_file():
+        return executable.resolve()
+    resolved = shutil.which(str(executable))
+    return Path(resolved).resolve() if resolved else None
 
 
 def _score_cp(info: dict[str, Any], turn: chess.Color, mate_score: int) -> int:
@@ -43,10 +52,10 @@ class StockfishAnalyzer:
         self.version = ""
 
     def __enter__(self) -> StockfishAnalyzer:
-        executable = Path(self.config.executable)
-        if not executable.is_file():
+        executable = find_stockfish_executable(self.config.executable)
+        if executable is None:
             raise FileNotFoundError(
-                f"Stockfish executable not found: {executable}. Download the official "
+                f"Stockfish executable not found: {self.config.executable}. Download the official "
                 "Stockfish 18 binary and set stockfish.executable in the configuration."
             )
         self.engine = chess.engine.SimpleEngine.popen_uci(str(executable))

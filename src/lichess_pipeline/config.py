@@ -107,7 +107,7 @@ class PrivacyConfig:
 
 @dataclass(frozen=True)
 class StockfishConfig:
-    executable: Path = Path("tools/stockfish/stockfish.exe")
+    executable: Path = Path("stockfish")
     download_url: str = (
         "https://github.com/official-stockfish/Stockfish/releases/download/"
         "sf_18/stockfish-windows-x86-64-avx2.zip"
@@ -200,7 +200,12 @@ def load_config(
         # Backward compatibility for configurations that still embed this section.
         stockfish_data = _section(raw, "stockfish")
     if "executable" in stockfish_data:
-        stockfish_data["executable"] = (root / stockfish_data["executable"]).resolve()
+        executable = Path(stockfish_data["executable"])
+        stockfish_data["executable"] = (
+            executable
+            if executable.parent == Path(".")
+            else (executable if executable.is_absolute() else (root / executable).resolve())
+        )
     return ResearchConfig(
         source=SourceConfig(**source_data),
         paths=paths,

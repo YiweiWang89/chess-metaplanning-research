@@ -19,7 +19,7 @@ import pyarrow.dataset as ds
 from lichess_pipeline.checksums import parse_sha256sums, sha256_file, verify_sha256
 from lichess_pipeline.config import ResearchConfig, load_config, validate_month
 from lichess_pipeline.download import download_artifact, plan_artifacts
-from lichess_pipeline.engine import StockfishAnalyzer
+from lichess_pipeline.engine import StockfishAnalyzer, find_stockfish_executable
 from lichess_pipeline.manifests import RunManifest, configuration_hash, load_manifest
 from lichess_pipeline.pgn_parser import (
     ParsedGame,
@@ -854,7 +854,8 @@ def command_run(args: argparse.Namespace, cfg: ResearchConfig) -> int:
         if args.skip_stockfish:
             print("- Stockfish: skipped by --skip-stockfish")
         else:
-            executable_status = "found" if cfg.stockfish.executable.is_file() else "MISSING"
+            resolved_executable = find_stockfish_executable(cfg.stockfish.executable)
+            executable_status = str(resolved_executable) if resolved_executable else "MISSING"
             print(
                 "- Stockfish: "
                 f"depth {cfg.stockfish.low_depth}/{cfg.stockfish.high_depth} "
@@ -863,7 +864,7 @@ def command_run(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             print("- validate behavioral and Stockfish outputs")
         return int(bool(missing and args.no_download))
 
-    if not args.skip_stockfish and not cfg.stockfish.executable.is_file():
+    if not args.skip_stockfish and find_stockfish_executable(cfg.stockfish.executable) is None:
         raise FileNotFoundError(
             f"Stockfish executable not found: {cfg.stockfish.executable}. "
             "Install official Stockfish 18 or use --skip-stockfish."

@@ -1,5 +1,6 @@
 from argparse import Namespace
 from dataclasses import replace
+from pathlib import Path
 
 import lichess_pipeline.cli as cli
 from lichess_pipeline.cli import command_run
@@ -9,6 +10,7 @@ from lichess_pipeline.download import monthly_filename
 def test_dedicated_stockfish_config_defaults(config) -> None:
     assert config.stockfish_config_path is not None
     assert config.stockfish_config_path.name == "stockfish.yaml"
+    assert config.stockfish.executable == Path("stockfish")
     assert config.stockfish.low_depth == 1
     assert config.stockfish.high_depth == 22
 

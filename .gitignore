@@ -24,6 +24,9 @@ data/*.duckdb.wal
 # ---- Python virtual env & caches ----
 .venv/
 __pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 *.pyc
 *.pyo
 

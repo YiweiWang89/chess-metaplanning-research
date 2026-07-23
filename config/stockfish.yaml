@@ -2,7 +2,9 @@
 # Depth 1 represents the low-computation baseline; depth 22 is the main
 # high-computation evaluation. Increasing high_depth can be extremely expensive.
 stockfish:
-  executable: "tools/stockfish/stockfish.exe"
+  # Bare command names are resolved through PATH. Absolute and project-relative
+  # executable paths are also supported.
+  executable: "stockfish"
   download_url: "https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-windows-x86-64-avx2.zip"
   expected_major_version: 18
   low_depth: 1

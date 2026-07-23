@@ -8,7 +8,7 @@ from pathlib import Path
 import duckdb
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATABASE_PATH = PROJECT_ROOT / "data" / "lichess_viewer.duckdb"
+DATABASE_PATH = PROJECT_ROOT / "data" / "interim" / "lichess_viewer.duckdb"
 
 
 def parquet_glob(dataset: str) -> str:

@@ -39,18 +39,36 @@ python -m pip install -e ".[dev]"
 
 On Unix-like systems, activate with `source .venv/bin/activate`.
 
+## Repository layout
+
+```text
+analysis/       Historical statistical analysis and its published outputs
+config/         Research and Stockfish configuration
+data/           Raw, interim, processed, manifest, and log data layers
+docs/           Project documents, dataset notes, and reference papers
+scripts/        Small operator utilities such as the Parquet viewer
+src/            Installable Lichess pipeline package
+tests/          Synthetic fixtures and automated tests
+```
+
+The repository root contains only standard project entry points and configuration
+metadata: `README.md`, `PLAN.md`, `pyproject.toml`, `requirements.txt`, and
+`.gitignore`. See `docs/README.md` for the research-document index.
+
 ## One-command pipeline
 
 The default configuration processes only February 2026. Before running the complete
-workflow, download the official Stockfish 18 executable and place it at:
+workflow, ensure the official Stockfish 18 executable is available as the `stockfish`
+command:
 
-```text
-tools/stockfish/stockfish.exe
+```powershell
+Get-Command stockfish
 ```
 
-Rename/copy the extracted Windows binary to that path, or change `executable` in
-`config/stockfish.yaml`. A full run checks that the file exists before acquisition or
-cleaning, then the engine stage verifies that its UCI identity is Stockfish 18.
+The default `config/stockfish.yaml` uses `executable: "stockfish"`, which resolves
+through PATH. An absolute path or a project-relative path is also supported. A full run
+resolves the command before acquisition or cleaning, then the engine stage verifies
+that its UCI identity is Stockfish 18.
 
 Preview every stage without writing or downloading anything:
 
@@ -312,8 +330,9 @@ review requirements.
 
 Stockfish is a separate, explicit stage. Cleaning never starts an engine and the
 `stockfish` command never downloads one. Download the official Stockfish 18 build from
-<https://stockfishchess.org/download/>, place the executable at the path configured by
-`stockfish.executable`, and check the command on a tiny bounded sample first:
+<https://stockfishchess.org/download/>, make the executable available through PATH (or
+set an explicit path in `stockfish.executable`), and check the command on a tiny
+bounded sample first:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline stockfish --max-moves 10
