@@ -10,13 +10,17 @@ decision time predicts move quality. It now contains two layers:
 The ingestion pipeline does **not** use the per-game Lichess API. It is prepared for
 the standard rated monthly files at <https://database.lichess.org/standard/>:
 
-- `lichess_db_standard_rated_2026-02.pgn.zst`
-- `lichess_db_standard_rated_2026-04.pgn.zst`
+- `lichess_db_standard_rated_2025-08.pgn.zst`
+- `lichess_db_standard_rated_2025-10.pgn.zst`
+- `lichess_db_standard_rated_2025-12.pgn.zst`
+- `lichess_db_standard_rated_2026-01.pgn.zst`
+- `lichess_db_standard_rated_2026-03.pgn.zst`
 - `lichess_db_standard_rated_2026-06.pgn.zst`
 
-These files are very large. February is the only active month in the default
-configuration. Its raw compressed archive is retained locally; old processed Parquet
-outputs were removed before introducing the current dataset layers.
+The configured study months are exactly August, October, and December 2025 plus
+January, March, and June 2026. Together, their compressed archives total approximately
+179.1 GB (166.8 GiB). An older February archive may remain locally, but it is not in the
+active configuration and will not be processed by default.
 
 ## Why multiple time controls?
 
@@ -57,7 +61,7 @@ metadata: `README.md`, `PLAN.md`, `pyproject.toml`, `requirements.txt`, and
 
 ## One-command pipeline
 
-The default configuration processes only February 2026. Before running the complete
+The default configuration processes the six study months. Before running the complete
 workflow, ensure the official Stockfish 18 executable is available as the `stockfish`
 command:
 
@@ -73,19 +77,20 @@ that its UCI identity is Stockfish 18.
 Preview every stage without writing or downloading anything:
 
 ```powershell
-.\.venv\Scripts\python.exe -m lichess_pipeline run --months 2026-02 --dry-run
+.\.venv\Scripts\python.exe -m lichess_pipeline run --dry-run
 ```
 
 Run the entire workflow:
 
 ```powershell
-.\.venv\Scripts\python.exe -m lichess_pipeline run --months 2026-02
+.\.venv\Scripts\python.exe -m lichess_pipeline run
 ```
 
-Because February is the configured default, this is equivalent:
+The equivalent explicit command is:
 
 ```powershell
-.\.venv\Scripts\python.exe -m lichess_pipeline run
+.\.venv\Scripts\python.exe -m lichess_pipeline run `
+  --months 2025-08 2025-10 2025-12 2026-01 2026-03 2026-06
 ```
 
 The `run` command performs these stages in order:
@@ -101,7 +106,7 @@ Use `--no-download` when the command must fail rather than download a missing ar
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline run `
-  --months 2026-02 `
+  --months 2025-08 2025-10 2025-12 2026-01 2026-03 2026-06 `
   --no-download
 ```
 
@@ -109,7 +114,7 @@ Resume a stopped workflow:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline run `
-  --months 2026-02 `
+  --months 2025-08 2025-10 2025-12 2026-01 2026-03 2026-06 `
   --resume
 ```
 
@@ -121,7 +126,7 @@ To build and validate only the behavioral datasets:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline run `
-  --months 2026-02 `
+  --months 2025-08 2025-10 2025-12 2026-01 2026-03 2026-06 `
   --skip-stockfish
 ```
 
@@ -136,8 +141,8 @@ Planning and local inspection perform no monthly-file download:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline plan
-.\.venv\Scripts\python.exe -m lichess_pipeline download --months 2026-02 --dry-run
-.\.venv\Scripts\python.exe -m lichess_pipeline clean --months 2026-02 --dry-run
+.\.venv\Scripts\python.exe -m lichess_pipeline download --months 2026-01 --dry-run
+.\.venv\Scripts\python.exe -m lichess_pipeline clean --months 2026-01 --dry-run
 .\.venv\Scripts\python.exe -m lichess_pipeline inspect `
   --input tests/fixtures/sample.pgn `
   --max-games 10
@@ -146,8 +151,8 @@ Planning and local inspection perform no monthly-file download:
 The stages can still be run separately:
 
 ```powershell
-.\.venv\Scripts\python.exe -m lichess_pipeline verify --months 2026-02
-.\.venv\Scripts\python.exe -m lichess_pipeline clean --months 2026-02
+.\.venv\Scripts\python.exe -m lichess_pipeline verify --months 2026-01
+.\.venv\Scripts\python.exe -m lichess_pipeline clean --months 2026-01
 .\.venv\Scripts\python.exe -m lichess_pipeline summarize
 .\.venv\Scripts\python.exe -m lichess_pipeline validate
 .\.venv\Scripts\python.exe -m lichess_pipeline stockfish
@@ -160,7 +165,7 @@ Global options precede the subcommand:
   --config config/research.yaml `
   --stockfish-config config/stockfish.yaml `
   --log-level DEBUG `
-  run --months 2026-02
+  run
 ```
 
 The HTTPS backend is the default. Torrent URLs are planned and recorded; actual
@@ -388,7 +393,7 @@ pipeline does not fabricate or overwrite those historical inputs.
 ## Storage and runtime warning
 
 Each official month is many gigabytes compressed and much larger as parsed records.
-Three months require substantial download time, local storage for source plus Parquet,
+Six months require substantial download time, local storage for source plus Parquet,
 long sequential decompression, and potentially days of processing. Check current
 official metadata, free disk space, sampling targets, checksum availability, and
 institutional compute limits before executing the future production commands.

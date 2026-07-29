@@ -23,6 +23,30 @@ class SourceConfig:
             raise ValueError("source.download_backend must be 'https' or 'torrent'")
         for month in self.months:
             validate_month(month)
+        configured = set(self.months)
+        metadata_months = set(self.monthly_metadata)
+        missing = configured - metadata_months
+        extra = metadata_months - configured
+        if missing or extra:
+            raise ValueError(
+                "source.monthly_metadata must match source.months exactly; "
+                f"missing={sorted(missing)}, extra={sorted(extra)}"
+            )
+        for month in self.months:
+            metadata = self.monthly_metadata[month]
+            size = metadata.get("compressed_size")
+            games = metadata.get("expected_games")
+            checksum = metadata.get("expected_sha256")
+            if not isinstance(size, int) or size <= 0:
+                raise ValueError(f"invalid compressed_size for {month}")
+            if not isinstance(games, int) or games <= 0:
+                raise ValueError(f"invalid expected_games for {month}")
+            if (
+                not isinstance(checksum, str)
+                or len(checksum) != 64
+                or any(character not in "0123456789abcdefABCDEF" for character in checksum)
+            ):
+                raise ValueError(f"invalid expected_sha256 for {month}")
 
 
 @dataclass(frozen=True)

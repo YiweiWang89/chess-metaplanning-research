@@ -4,13 +4,13 @@ Build a production-quality Python data acquisition and cleaning pipeline for our
 
 Pipeline stages must run only through explicit CLI commands. Code changes and tests
 must not trigger monthly downloads, production cleaning, or Stockfish evaluation.
-The default active month is February 2026, and per-game Lichess API retrieval is not
-used.
+The active study months are August, October, and December 2025 plus January, March,
+and June 2026. Per-game Lichess API retrieval is not used.
 
 The one-command workflow is:
 
 ```powershell
-.\.venv\Scripts\python.exe -m lichess_pipeline run --months 2026-02
+.\.venv\Scripts\python.exe -m lichess_pipeline run
 ```
 
 It uses `config/research.yaml` for acquisition/cleaning and the referenced
@@ -47,11 +47,15 @@ https://database.lichess.org/standard/
 
 Prepare the pipeline for these exact files:
 
-* `lichess_db_standard_rated_2026-02.pgn.zst`
-* `lichess_db_standard_rated_2026-04.pgn.zst`
+* `lichess_db_standard_rated_2025-08.pgn.zst`
+* `lichess_db_standard_rated_2025-10.pgn.zst`
+* `lichess_db_standard_rated_2025-12.pgn.zst`
+* `lichess_db_standard_rated_2026-01.pgn.zst`
+* `lichess_db_standard_rated_2026-03.pgn.zst`
 * `lichess_db_standard_rated_2026-06.pgn.zst`
 
-The pipeline must derive the URLs programmatically from the year and month configuration rather than hard-coding three unrelated URLs.
+The pipeline must derive the URLs programmatically from the year and month
+configuration rather than hard-coding unrelated URLs.
 
 Also support the corresponding:
 
@@ -137,10 +141,10 @@ Create a CLI with commands similar to:
 
 ```bash
 python -m lichess_pipeline plan
-python -m lichess_pipeline download --months 2026-02 2026-04 2026-06
+python -m lichess_pipeline download --months 2025-08 2025-10 2025-12 2026-01 2026-03 2026-06
 python -m lichess_pipeline verify
 python -m lichess_pipeline inspect --input tests/fixtures/sample.pgn
-python -m lichess_pipeline clean --months 2026-02 2026-04 2026-06
+python -m lichess_pipeline clean --months 2025-08 2025-10 2025-12 2026-01 2026-03 2026-06
 python -m lichess_pipeline summarize
 python -m lichess_pipeline validate
 ```
@@ -168,8 +172,11 @@ It should include:
 source:
   base_url: "https://database.lichess.org/standard"
   months:
-    - "2026-02"
-    - "2026-04"
+    - "2025-08"
+    - "2025-10"
+    - "2025-12"
+    - "2026-01"
+    - "2026-03"
     - "2026-06"
   download_backend: "https"
   verify_sha256: true
@@ -595,13 +602,19 @@ Suggested partitions:
 
 ```text
 data/processed/games_flagged/
-  source_month=2026-02/
-  source_month=2026-04/
+  source_month=2025-08/
+  source_month=2025-10/
+  source_month=2025-12/
+  source_month=2026-01/
+  source_month=2026-03/
   source_month=2026-06/
 
 data/processed/games_analysis/
-  source_month=2026-02/
-  source_month=2026-04/
+  source_month=2025-08/
+  source_month=2025-10/
+  source_month=2025-12/
+  source_month=2026-01/
+  source_month=2026-03/
   source_month=2026-06/
 
 data/processed/moves_flagged/

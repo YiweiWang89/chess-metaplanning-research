@@ -2,9 +2,35 @@ from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 import lichess_pipeline.cli as cli
 from lichess_pipeline.cli import command_run
 from lichess_pipeline.download import monthly_filename
+
+STUDY_MONTHS = (
+    "2025-08",
+    "2025-10",
+    "2025-12",
+    "2026-01",
+    "2026-03",
+    "2026-06",
+)
+
+
+def test_exact_study_months_have_complete_metadata(config) -> None:
+    assert config.source.months == STUDY_MONTHS
+    assert set(config.source.monthly_metadata) == set(STUDY_MONTHS)
+    for month in STUDY_MONTHS:
+        metadata = config.source.monthly_metadata[month]
+        assert isinstance(metadata["compressed_size"], int)
+        assert isinstance(metadata["expected_games"], int)
+        assert len(str(metadata["expected_sha256"])) == 64
+
+
+def test_source_metadata_cannot_include_unselected_months(config) -> None:
+    with pytest.raises(ValueError, match=r"must match source\.months exactly"):
+        replace(config.source, months=("2026-01",))
 
 
 def test_dedicated_stockfish_config_defaults(config) -> None:
@@ -17,7 +43,7 @@ def test_dedicated_stockfish_config_defaults(config) -> None:
 
 def test_full_pipeline_dry_run_has_no_side_effects(config, capsys) -> None:
     args = Namespace(
-        months=["2026-02"],
+        months=["2026-01"],
         dry_run=True,
         no_download=False,
         skip_stockfish=False,
@@ -40,7 +66,7 @@ def test_full_pipeline_orchestrates_all_stages(config, tmp_path, monkeypatch) ->
     stockfish = replace(config.stockfish, executable=tmp_path / "stockfish.exe")
     cfg = replace(config, paths=paths, stockfish=stockfish)
     paths.raw.mkdir()
-    (paths.raw / monthly_filename("2026-02")).write_bytes(b"existing source")
+    (paths.raw / monthly_filename("2026-01")).write_bytes(b"existing source")
     stockfish.executable.write_bytes(b"test executable")
     stages: list[str] = []
 
@@ -49,7 +75,7 @@ def test_full_pipeline_orchestrates_all_stages(config, tmp_path, monkeypatch) ->
     monkeypatch.setattr(cli, "command_validate", lambda args, cfg: stages.append("validate") or 0)
     monkeypatch.setattr(cli, "command_stockfish", lambda args, cfg: stages.append("stockfish") or 0)
     args = Namespace(
-        months=["2026-02"],
+        months=["2026-01"],
         dry_run=False,
         no_download=False,
         skip_stockfish=False,

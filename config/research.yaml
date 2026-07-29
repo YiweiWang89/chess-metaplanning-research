@@ -3,21 +3,33 @@ stockfish_config: "config/stockfish.yaml"
 
 source:
   base_url: "https://database.lichess.org/standard"
-  # February remains the only active month until later months are intentionally enabled.
-  months: ["2026-02"]
+  # Exactly six study months, spaced across two calendar years.
+  months: ["2025-08", "2025-10", "2025-12", "2026-01", "2026-03", "2026-06"]
   download_backend: "https"
   verify_sha256: true
   request_timeout_seconds: 60
-  # Fill from the official index/checksum file before a production run when available.
+  # Verified 2026-07-28 against the official index, counts.txt, and sha256sums.txt.
   monthly_metadata:
-    "2026-02":
-      compressed_size: 27755967701
-      expected_games: 84600043
-      expected_sha256: "feeffa53b5056b2776f8e2e6c638a83eaaa1d1ffbaa88f711299db6c2b156c01"
-    "2026-04":
-      compressed_size: 29325351334
-      expected_games: 89962564
-      expected_sha256: "a6dc976bda3e6f543929e9448420482f2fe827b09e16c1005ca9a6ef66e7336d"
+    "2025-08":
+      compressed_size: 30247581773
+      expected_games: 92695519
+      expected_sha256: "39de4ab061de99ccbd38d7d4d6d16c8cbb365edf16134e4531aa82549b1109dc"
+    "2025-10":
+      compressed_size: 29858966473
+      expected_games: 91549148
+      expected_sha256: "6413e848a709aa5208a68094346ebe19cad39f36e67b57387374f2e935a308ac"
+    "2025-12":
+      compressed_size: 30751318794
+      expected_games: 94847276
+      expected_sha256: "44fab31508a84c0f3e442c1118148799b80a28ea25f632bc22ec32b3d4448f46"
+    "2026-01":
+      compressed_size: 30661381578
+      expected_games: 94604722
+      expected_sha256: "53388f5c5be7eb2c3ce4d5071d7453a35ada6cea4f965bc6118cf1edb05e40e5"
+    "2026-03":
+      compressed_size: 29351713061
+      expected_games: 90074196
+      expected_sha256: "d3adc2bcc58e85f4398ece2f7f8ea422c5ec5269a7d2921257bc31c5b914180f"
     "2026-06":
       compressed_size: 28241946492
       expected_games: 86483328
