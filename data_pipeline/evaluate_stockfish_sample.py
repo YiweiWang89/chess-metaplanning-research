@@ -162,7 +162,7 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--stockfish", required=True, type=Path)
     parser.add_argument("--low-depth", type=int, default=1)
-    parser.add_argument("--high-depth", type=int, default=8)
+    parser.add_argument("--high-depth", type=int, default=12)
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--hash-mb", type=int, default=64)
     parser.add_argument("--max-rows", type=int, default=None)
