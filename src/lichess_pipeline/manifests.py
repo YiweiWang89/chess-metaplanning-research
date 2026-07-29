@@ -55,6 +55,7 @@ class RunManifest:
     output_files: list[str] = field(default_factory=list)
     output_row_counts: dict[str, int] = field(default_factory=dict)
     completed_months: list[str] = field(default_factory=list)
+    stage_metrics: list[dict[str, Any]] = field(default_factory=list)
     elapsed_seconds: float = 0.0
     _started: float = field(default_factory=time.monotonic, repr=False)
 

@@ -9,8 +9,10 @@ import math
 import shutil
 import sqlite3
 import sys
+import time
 from collections import Counter
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +74,79 @@ def _configure_logging(level: str, log_path: Path | None = None) -> None:
     )
 
 
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _rate(count: int, elapsed_seconds: float) -> float | None:
+    return count / elapsed_seconds if elapsed_seconds > 0 else None
+
+
+def _download_artifacts_with_metrics(
+    cfg: ResearchConfig,
+    artifacts: list[Any],
+    *,
+    log_level: str,
+) -> Path:
+    manifest = RunManifest(configuration_hash=configuration_hash(cfg.config_path))
+    log_path = cfg.paths.logs / f"download-{manifest.run_id}.log"
+    _configure_logging(log_level, log_path)
+    for artifact in artifacts:
+        started_at = _utc_now()
+        started = time.monotonic()
+        LOGGER.info("download started month=%s url=%s", artifact.month, artifact.url)
+        download_artifact(cfg, artifact, dry_run=False)
+        elapsed = time.monotonic() - started
+        size_bytes = artifact.local_path.stat().st_size
+        metric = {
+            "stage": "download",
+            "month": artifact.month,
+            "started_at_utc": started_at,
+            "finished_at_utc": _utc_now(),
+            "elapsed_seconds": elapsed,
+            "size_bytes": size_bytes,
+            "average_bytes_per_second": _rate(size_bytes, elapsed),
+            "average_mib_per_second": _rate(size_bytes / (1024 * 1024), elapsed),
+            "source_url": artifact.url,
+            "destination": str(artifact.local_path),
+        }
+        manifest.stage_metrics.append(metric)
+        manifest.inputs.append(
+            {
+                "month": artifact.month,
+                "filename": artifact.filename,
+                "source_url": artifact.url,
+                "size_bytes": size_bytes,
+                "expected_size_bytes": artifact.compressed_size,
+                "expected_games": artifact.expected_games,
+            }
+        )
+        manifest.completed_months.append(artifact.month)
+        LOGGER.info(
+            "download completed month=%s bytes=%d elapsed_seconds=%.3f average_mib_s=%.3f",
+            artifact.month,
+            size_bytes,
+            elapsed,
+            metric["average_mib_per_second"],
+        )
+    manifest.counters = {
+        "months_downloaded": len(artifacts),
+        "bytes_downloaded": sum(int(metric["size_bytes"]) for metric in manifest.stage_metrics),
+    }
+    manifest.output_files = [str(artifact.local_path) for artifact in artifacts]
+    manifest.finish()
+    path = cfg.paths.manifests / f"download-manifest-{manifest.run_id}.json"
+    manifest.write(path)
+    LOGGER.info(
+        "download run completed months=%d bytes=%d elapsed_seconds=%.3f manifest=%s",
+        len(artifacts),
+        manifest.counters["bytes_downloaded"],
+        manifest.elapsed_seconds,
+        path,
+    )
+    return path
+
+
 def command_plan(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     artifacts = plan_artifacts(cfg, _months(args.months, cfg))
     print("Lichess monthly database plan (no network activity)")
@@ -89,8 +164,12 @@ def command_plan(args: argparse.Namespace, cfg: ResearchConfig) -> int:
 
 
 def command_download(args: argparse.Namespace, cfg: ResearchConfig) -> int:
-    for artifact in plan_artifacts(cfg, _months(args.months, cfg)):
-        download_artifact(cfg, artifact, dry_run=args.dry_run)
+    artifacts = plan_artifacts(cfg, _months(args.months, cfg))
+    if args.dry_run:
+        for artifact in artifacts:
+            download_artifact(cfg, artifact, dry_run=True)
+        return 0
+    print(_download_artifacts_with_metrics(cfg, artifacts, log_level=args.log_level))
     return 0
 
 
@@ -355,7 +434,18 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
         staging = cfg.paths.interim / manifest.run_id / artifact.month
         if staging.exists():
             shutil.rmtree(staging)
+        month_started_at = _utc_now()
+        month_started = time.monotonic()
+        LOGGER.info(
+            "clean started month=%s source=%s target_games=%s expected_games=%s",
+            artifact.month,
+            artifact.local_path,
+            cfg.sampling.target_games_per_month,
+            artifact.expected_games,
+        )
+        checksum_started = time.monotonic()
         observed_sha256 = sha256_file(artifact.local_path) if cfg.source.verify_sha256 else None
+        checksum_elapsed = time.monotonic() - checksum_started
         if (
             observed_sha256 is not None
             and artifact.expected_sha256 is not None
@@ -367,7 +457,8 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
                 "computed SHA-256 for %s but no expected value is configured",
                 artifact.filename,
             )
-        files, counters = _process_month(
+        processing_started = time.monotonic()
+        _, counters = _process_month(
             cfg,
             artifact.month,
             artifact.local_path,
@@ -376,7 +467,11 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
             args.max_games,
             artifact.expected_games,
         )
-        manifest.output_files.extend(_publish_staging(staging, cfg.paths.processed))
+        processing_elapsed = time.monotonic() - processing_started
+        publish_started = time.monotonic()
+        published_files = _publish_staging(staging, cfg.paths.processed)
+        publish_elapsed = time.monotonic() - publish_started
+        manifest.output_files.extend(published_files)
         for key, value in counters.items():
             manifest.counters[key] = manifest.counters.get(key, 0) + value
         manifest.output_row_counts = {
@@ -420,9 +515,61 @@ def command_clean(args: argparse.Namespace, cfg: ResearchConfig) -> int:
                 "observed_sha256": observed_sha256,
             }
         )
+        month_elapsed = time.monotonic() - month_started
+        sampling_method = (
+            "systematic_month_sample"
+            if args.max_games is None
+            and cfg.sampling.target_games_per_time_control is None
+            and artifact.expected_games is not None
+            else "stratified_reservoir_or_census"
+        )
+        metric = {
+            "stage": "clean_month",
+            "month": artifact.month,
+            "started_at_utc": month_started_at,
+            "finished_at_utc": _utc_now(),
+            "elapsed_seconds": month_elapsed,
+            "checksum_seconds": checksum_elapsed,
+            "processing_seconds": processing_elapsed,
+            "publish_seconds": publish_elapsed,
+            "source_size_bytes": artifact.local_path.stat().st_size,
+            "sampling_method": sampling_method,
+            "configured_target_games_per_month": cfg.sampling.target_games_per_month,
+            "configured_target_games_per_time_control": (
+                cfg.sampling.target_games_per_time_control
+            ),
+            "expected_source_games": artifact.expected_games,
+            "games_encountered": counters.get("games_encountered", 0),
+            "games_retained": counters.get("games_retained", 0),
+            "games_analysis_retained": counters.get("games_analysis_retained", 0),
+            "moves_flagged_written": counters.get("moves_flagged_written", 0),
+            "moves_analysis_retained": counters.get("moves_retained", 0),
+            "processing_games_per_second": _rate(
+                counters.get("games_retained", 0), processing_elapsed
+            ),
+            "processing_moves_per_second": _rate(
+                counters.get("moves_flagged_written", 0), processing_elapsed
+            ),
+            "output_file_count": len(published_files),
+        }
+        manifest.stage_metrics.append(metric)
         manifest.completed_months.append(artifact.month)
         manifest.write(checkpoint)
-        LOGGER.info("completed %s; staged files=%d", artifact.month, len(files))
+        LOGGER.info(
+            "clean completed month=%s elapsed_seconds=%.3f checksum_seconds=%.3f "
+            "processing_seconds=%.3f publish_seconds=%.3f games_retained=%d "
+            "analysis_games=%d moves_flagged=%d analysis_moves=%d output_files=%d",
+            artifact.month,
+            month_elapsed,
+            checksum_elapsed,
+            processing_elapsed,
+            publish_elapsed,
+            counters.get("games_retained", 0),
+            counters.get("games_analysis_retained", 0),
+            counters.get("moves_flagged_written", 0),
+            counters.get("moves_retained", 0),
+            len(published_files),
+        )
     manifest.finish()
     schema_path = write_schema_metadata(cfg.paths.processed)
     manifest.output_files.append(str(schema_path))
@@ -877,8 +1024,10 @@ def command_run(args: argparse.Namespace, cfg: ResearchConfig) -> int:
         paths = "\n".join(f"  {artifact.local_path}" for artifact in missing)
         raise FileNotFoundError(f"required source archives are missing:\n{paths}")
     for artifact in missing:
-        LOGGER.info("full pipeline: downloading missing source %s", artifact.filename)
-        download_artifact(cfg, artifact, dry_run=False)
+        LOGGER.info("full pipeline: missing source %s", artifact.filename)
+    if missing:
+        download_manifest = _download_artifacts_with_metrics(cfg, missing, log_level=args.log_level)
+        print(download_manifest)
 
     checkpoint = cfg.paths.manifests / "checkpoint.json"
     already_cleaned = _months_fully_cleaned(cfg, months)

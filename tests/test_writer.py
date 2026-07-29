@@ -1,8 +1,13 @@
+import json
+from argparse import Namespace
+from dataclasses import replace
 from pathlib import Path
 
 import pyarrow.dataset as ds
+import zstandard as zstd
 
-from lichess_pipeline.cli import _process_month
+from lichess_pipeline.cli import _process_month, command_clean
+from lichess_pipeline.download import monthly_filename
 from lichess_pipeline.schemas import GAME_SCHEMA, MOVE_SCHEMA, MOVES_MODEL_SCHEMA
 
 
@@ -37,3 +42,40 @@ def test_synthetic_pipeline_writes_partitioned_parquet(
     assert set(
         analysis.to_table(columns=["analysis_time_control_group"]).column(0).to_pylist()
     ) <= {"Blitz", "Rapid", "Classical"}
+
+
+def test_clean_manifest_records_month_stage_metrics(
+    config, fixture_dir: Path, tmp_path: Path
+) -> None:
+    paths = replace(
+        config.paths,
+        raw=tmp_path / "raw",
+        interim=tmp_path / "interim",
+        processed=tmp_path / "processed",
+        manifests=tmp_path / "manifests",
+        logs=tmp_path / "logs",
+    )
+    cfg = replace(config, paths=paths, source=replace(config.source, verify_sha256=False))
+    paths.raw.mkdir()
+    source = fixture_dir / "sample.pgn"
+    (paths.raw / monthly_filename("2026-01")).write_bytes(zstd.compress(source.read_bytes()))
+    args = Namespace(
+        months=["2026-01"],
+        dry_run=False,
+        max_games=4,
+        resume=False,
+        log_level="INFO",
+    )
+
+    assert command_clean(args, cfg) == 0
+    manifest_path = next(paths.manifests.glob("manifest-*.json"))
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    metric = payload["stage_metrics"][0]
+
+    assert metric["stage"] == "clean_month"
+    assert metric["month"] == "2026-01"
+    assert metric["games_retained"] == 4
+    assert metric["moves_flagged_written"] == 26
+    assert metric["processing_seconds"] >= 0
+    assert metric["processing_games_per_second"] > 0
+    assert metric["output_file_count"] > 0

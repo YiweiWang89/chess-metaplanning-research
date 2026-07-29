@@ -282,10 +282,25 @@ records the Arrow contracts and selected field definitions. `game_id + ply` is u
 within move outputs and is the engine-enrichment key.
 
 Run manifests record code/config/runtime identity, input names and URLs, source sizes,
-counters, completed months, outputs, and elapsed time. Staging occurs under
-`data/interim/<run-id>/<month>`; only a completed month is published. `--resume`
-restarts an incomplete month from its compressed source and skips completed months,
-preventing resumed runs from appending the same partial output.
+counters, completed months, outputs, and elapsed time. They also contain structured
+`stage_metrics` entries:
+
+- `download-manifest-<run-id>.json` records each month's byte count, wall-clock
+  download duration, and average bytes/MiB per second.
+- `manifest-<run-id>.json` records each month's checksum, parsing/cleaning, publishing,
+  and total duration; sampled/analysis game and move counts; processing rates; sampling
+  method; configured target; source population; and output-file count.
+- `stockfish-manifest-<run-id>.json` records the engine settings, processed/skipped/error
+  counts, outputs, and total engine runtime.
+
+The corresponding readable execution logs are in `data/logs/`. Download logs use
+`download-<run-id>.log`; cleaning logs use `<run-id>.log`. These are measurements from
+the actual machine and run, rather than estimates. Dry runs create neither performance
+manifests nor log files because no work was performed.
+
+Staging occurs under `data/interim/<run-id>/<month>`; only a completed month is
+published. `--resume` restarts an incomplete month from its compressed source and skips
+completed months, preventing resumed runs from appending the same partial output.
 
 ## Validation and quality control
 

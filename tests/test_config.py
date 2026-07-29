@@ -1,3 +1,4 @@
+import json
 from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
@@ -5,8 +6,8 @@ from pathlib import Path
 import pytest
 
 import lichess_pipeline.cli as cli
-from lichess_pipeline.cli import command_run
-from lichess_pipeline.download import monthly_filename
+from lichess_pipeline.cli import _download_artifacts_with_metrics, command_run
+from lichess_pipeline.download import artifact_for_month, monthly_filename
 
 STUDY_MONTHS = (
     "2025-08",
@@ -88,3 +89,34 @@ def test_full_pipeline_orchestrates_all_stages(config, tmp_path, monkeypatch) ->
 
     assert command_run(args, cfg) == 0
     assert stages == ["clean", "summarize", "validate", "stockfish", "validate"]
+
+
+def test_download_manifest_records_runtime_and_throughput(config, tmp_path, monkeypatch) -> None:
+    paths = replace(
+        config.paths,
+        raw=tmp_path / "raw",
+        manifests=tmp_path / "manifests",
+        logs=tmp_path / "logs",
+    )
+    cfg = replace(config, paths=paths)
+    artifact = artifact_for_month(cfg, "2026-01")
+
+    def fake_download(cfg, artifact, *, dry_run):
+        assert not dry_run
+        artifact.local_path.parent.mkdir(parents=True)
+        artifact.local_path.write_bytes(b"x" * 1024)
+        return artifact.local_path
+
+    monkeypatch.setattr(cli, "download_artifact", fake_download)
+    manifest_path = _download_artifacts_with_metrics(cfg, [artifact], log_level="INFO")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert payload["counters"] == {
+        "bytes_downloaded": 1024,
+        "months_downloaded": 1,
+    }
+    assert payload["stage_metrics"][0]["stage"] == "download"
+    assert payload["stage_metrics"][0]["month"] == "2026-01"
+    assert payload["stage_metrics"][0]["elapsed_seconds"] >= 0
+    assert payload["stage_metrics"][0]["average_bytes_per_second"] > 0
+    assert list(paths.logs.glob("download-*.log"))
