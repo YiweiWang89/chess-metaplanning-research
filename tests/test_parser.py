@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from lichess_pipeline.pgn_parser import (
+    _identity_status,
     iter_parsed_games,
     iter_systematic_parsed_games,
     player_decision_number,
@@ -24,6 +25,12 @@ def test_opening_threshold_counts_moves_by_each_player() -> None:
     assert player_decision_number(30) == 15
     assert player_decision_number(31) == 16
     assert player_decision_number(32) == 16
+
+
+def test_identity_status_prevents_false_anonymous_player_linkage() -> None:
+    assert _identity_status("RegisteredPlayer") == "registered"
+    assert _identity_status("Anonymous") == "anonymous"
+    assert _identity_status("?") == "missing"
 
 
 def test_systematic_stream_only_parses_selected_games(config, fixture_dir: Path) -> None:
@@ -48,6 +55,10 @@ def test_parser_extracts_exact_clocks_and_board_features(config, fixture_dir: Pa
     assert len(games) == 4
     first = games[0]
     assert first.game["game_id"] == "3plus0AA"
+    assert first.game["white_identity_status"] == "registered"
+    assert first.moves_flagged[0]["player_identity_status"] == "registered"
+    assert first.moves_flagged[0]["opponent"] == "Beta"
+    assert first.moves_flagged[0]["utc_date"] == "2026.02.01"
     assert first.game["clock_coverage_rate"] == 1
     assert [row["decision_time_seconds"] for row in first.moves_flagged[:4]] == [1, 2, 3, 3]
     castle = next(row for row in first.moves_flagged if row["san"] == "O-O")

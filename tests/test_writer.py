@@ -39,6 +39,12 @@ def test_synthetic_pipeline_writes_partitioned_parquet(
     assert set(GAME_SCHEMA.names).issubset(games.schema.names)
     assert set(MOVE_SCHEMA.names).issubset(flagged.schema.names)
     assert set(MOVES_MODEL_SCHEMA.names).issubset(model.schema.names)
+    model_row = model.head(1).to_pylist()[0]
+    assert model_row["player"]
+    assert model_row["opponent"]
+    assert model_row["player_identity_status"] == "registered"
+    assert model_row["utc_date"]
+    assert model_row["time_control_raw"]
     assert set(
         analysis.to_table(columns=["analysis_time_control_group"]).column(0).to_pylist()
     ) <= {"Blitz", "Rapid", "Classical"}

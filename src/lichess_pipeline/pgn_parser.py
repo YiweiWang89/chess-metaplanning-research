@@ -76,6 +76,16 @@ def _privacy_value(value: str, cfg: ResearchConfig) -> str:
     return hashlib.sha256(f"{salt}:{value}".encode()).hexdigest()
 
 
+def _identity_status(value: str | None) -> str:
+    """Classify whether a PGN name can link one registered player across games."""
+    normalized = (value or "").strip().lower()
+    if normalized in {"", "?", "-"}:
+        return "missing"
+    if normalized in {"anonymous", "anon"}:
+        return "anonymous"
+    return "registered"
+
+
 def material_balance(board: chess.Board, active_color: chess.Color) -> int:
     own = sum(
         len(board.pieces(piece, active_color)) * value for piece, value in PIECE_VALUES.items()
@@ -147,8 +157,12 @@ def parse_game(
         else hashlib.sha256(game_id_original.encode()).hexdigest()
     )
     site = site_original if cfg.privacy.retain_site_urls else ""
-    white = _privacy_value(headers.get("White", "?"), cfg)
-    black = _privacy_value(headers.get("Black", "?"), cfg)
+    white_raw = headers.get("White", "?")
+    black_raw = headers.get("Black", "?")
+    white = _privacy_value(white_raw, cfg)
+    black = _privacy_value(black_raw, cfg)
+    white_identity_status = _identity_status(white_raw)
+    black_identity_status = _identity_status(black_raw)
     white_elo = _integer(headers.get("WhiteElo"))
     black_elo = _integer(headers.get("BlackElo"))
     control = parse_time_control(headers.get("TimeControl"))
@@ -176,6 +190,8 @@ def parse_game(
         "sample_month": source_month,
         "game_id": game_id,
         "site": site,
+        "utc_date": headers.get("UTCDate", headers.get("Date")),
+        "utc_time": headers.get("UTCTime"),
         "time_control_raw": control.raw,
         "base_seconds": control.base_seconds,
         "increment_seconds": control.increment_seconds,
@@ -207,6 +223,12 @@ def parse_game(
         color = "white" if board.turn == chess.WHITE else "black"
         player = white if color == "white" else black
         opponent = black if color == "white" else white
+        player_identity_status = (
+            white_identity_status if color == "white" else black_identity_status
+        )
+        opponent_identity_status = (
+            black_identity_status if color == "white" else white_identity_status
+        )
         player_elo = white_elo if color == "white" else black_elo
         opponent_elo = black_elo if color == "white" else white_elo
         clock_after, clock_parse_error = parse_clock_comment(node.comment)
@@ -222,6 +244,8 @@ def parse_game(
             "color": color,
             "player": player,
             "opponent": opponent,
+            "player_identity_status": player_identity_status,
+            "opponent_identity_status": opponent_identity_status,
             "player_elo": player_elo,
             "opponent_elo": opponent_elo,
             "elo_diff": player_elo - opponent_elo
@@ -276,6 +300,8 @@ def parse_game(
         "variant": variant,
         "white": white,
         "black": black,
+        "white_identity_status": white_identity_status,
+        "black_identity_status": black_identity_status,
         "white_elo": white_elo,
         "black_elo": black_elo,
         "white_rating_diff": _integer(headers.get("WhiteRatingDiff")),

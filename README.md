@@ -130,7 +130,7 @@ To build and validate only the behavioral datasets:
   --skip-stockfish
 ```
 
-Depth 22 over a full move sample is computationally expensive. A bounded first engine
+Depth 12 over a full move sample is still computationally expensive. A bounded first engine
 run can be made with `--max-moves 10`; a later call with `--resume` continues the
 remaining moves. `--max-games` is only for development because it creates a first-N
 game subset in the normal output paths.
@@ -277,6 +277,9 @@ data/processed/moves_model/source_month=YYYY-MM/analysis_time_control_group=.../
 and their exclusion reasons. `games_analysis` and `moves_analysis` contain only rows
 passing the configured criteria, including the Blitz/Rapid/Classical scope.
 `moves_model` is a narrower behavioral/position table for modeling and engine input.
+It retains mover/opponent linkage, identity status, UTC game time, exact time control,
+and game context for a possible later multilevel analysis; that deferred design is
+documented in `docs/project/PLAYER_LEVEL_ANALYSIS.md`.
 The analysis move table keeps the full flagged schema during development. `schemas.json`
 records the Arrow contracts and selected field definitions. `game_id + ply` is unique
 within move outputs and is the engine-enrichment key.
@@ -366,7 +369,7 @@ version (18). Stockfish settings live in the dedicated
 ```yaml
 stockfish:
   low_depth: 1
-  high_depth: 22
+  high_depth: 12
   threads: 1
   hash_mb: 256
   multipv: 2
@@ -375,12 +378,12 @@ stockfish:
 ```
 
 Low and high depth mean separate UCI searches for each position. Depth 1 is the
-low-computation baseline; depth 22 supplies the main move-quality evaluation. Resource
+low-computation baseline; depth 12 supplies the current move-quality evaluation. Resource
 values and depths can also be overridden for a single standalone engine run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline stockfish `
-  --low-depth 1 --high-depth 22 --threads 1 --hash-mb 256
+  --low-depth 1 --high-depth 12 --threads 1 --hash-mb 256
 ```
 
 It writes engine-only results to `data/processed/moves_stockfish/` and a joined copy to

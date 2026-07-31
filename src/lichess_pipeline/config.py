@@ -138,7 +138,7 @@ class StockfishConfig:
     )
     expected_major_version: int = 18
     low_depth: int = 1
-    high_depth: int = 22
+    high_depth: int = 12
     threads: int = 1
     hash_mb: int = 256
     multipv: int = 2

@@ -739,7 +739,7 @@ Use configurable low/high depths, record exact settings and version, write row-l
 errors, support resumability without mixing settings, and preserve the original
 `moves_model` dataset.
 
-The current research defaults are low depth 1 and high depth 22. They are stored in
+The current research defaults are low depth 1 and high depth 12. They are stored in
 `config/stockfish.yaml`, not hard-coded into the engine loop.
 
 ## Time-control research requirements

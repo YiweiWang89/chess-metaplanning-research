@@ -39,7 +39,7 @@ def test_dedicated_stockfish_config_defaults(config) -> None:
     assert config.stockfish_config_path.name == "stockfish.yaml"
     assert config.stockfish.executable == Path("stockfish")
     assert config.stockfish.low_depth == 1
-    assert config.stockfish.high_depth == 22
+    assert config.stockfish.high_depth == 12
 
 
 def test_full_pipeline_dry_run_has_no_side_effects(config, capsys) -> None:
@@ -52,7 +52,7 @@ def test_full_pipeline_dry_run_has_no_side_effects(config, capsys) -> None:
     assert command_run(args, config) == 0
     output = capsys.readouterr().out
     assert "FULL PIPELINE DRY RUN" in output
-    assert "depth 1/22" in output
+    assert "depth 1/12" in output
 
 
 def test_full_pipeline_orchestrates_all_stages(config, tmp_path, monkeypatch) -> None:

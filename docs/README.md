@@ -7,6 +7,7 @@ This directory keeps non-code research material out of the repository root.
 `project/` contains the working paper and research-plan documents:
 
 - `Decision Time, Move Quality, and Meta-Planning in Online Chess.docx`
+- `PLAYER_LEVEL_ANALYSIS.md`
 - `Research Plan.docx`
 
 ## Data documentation
