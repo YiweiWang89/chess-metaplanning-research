@@ -209,6 +209,34 @@ STOCKFISH_SCHEMA = _fields(
     ]
 )
 
+DISTRIBUTED_TASK_SCHEMA = _fields(
+    [
+        ("task_id", pa.string()),
+        ("shard_id", pa.int32()),
+        ("fen_before", pa.string()),
+        ("uci", pa.string()),
+    ]
+)
+
+PRIVATE_TASK_MAP_SCHEMA = _fields(
+    [
+        ("task_id", pa.string()),
+        ("shard_id", pa.int32()),
+        ("game_id", pa.string()),
+        ("ply", pa.int32()),
+        ("source_month", pa.string()),
+        ("analysis_time_control_group", pa.string()),
+    ]
+)
+
+DISTRIBUTED_RESULT_SCHEMA = pa.schema(
+    [
+        pa.field("task_id", pa.string(), nullable=False),
+        pa.field("shard_id", pa.int32(), nullable=False),
+        *list(STOCKFISH_SCHEMA)[3:],
+    ]
+)
+
 MOVES_MODEL_ENRICHED_SCHEMA = pa.schema(list(MOVES_MODEL_SCHEMA) + list(STOCKFISH_SCHEMA)[3:])
 
 # Backward-compatible name for callers that imported the old placeholder schema.

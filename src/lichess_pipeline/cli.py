@@ -20,6 +20,12 @@ import pyarrow.dataset as ds
 
 from lichess_pipeline.checksums import parse_sha256sums, sha256_file, verify_sha256
 from lichess_pipeline.config import ResearchConfig, load_config, validate_month
+from lichess_pipeline.distributed import (
+    create_job,
+    default_jobs_root,
+    job_status,
+    reconstruct_job,
+)
 from lichess_pipeline.download import download_artifact, plan_artifacts
 from lichess_pipeline.engine import StockfishAnalyzer, find_stockfish_executable
 from lichess_pipeline.manifests import RunManifest, configuration_hash, load_manifest
@@ -1079,6 +1085,43 @@ def command_run(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     return 0
 
 
+def command_job(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    """Create, inspect, or reconstruct a distributed Stockfish coordinator job."""
+    jobs_root = (
+        Path(args.jobs_root).resolve() if args.jobs_root else default_jobs_root(cfg).resolve()
+    )
+    if args.job_command == "create":
+        model_root = (
+            Path(args.input).resolve()
+            if args.input
+            else (cfg.paths.processed / "moves_model").resolve()
+        )
+        print(
+            create_job(
+                cfg,
+                model_root=model_root,
+                jobs_root=jobs_root,
+                shard_count=args.shards,
+            )
+        )
+        return 0
+    if args.job_command == "status":
+        print(json.dumps(job_status(jobs_root, args.job_id), indent=2))
+        return 0
+    if args.job_command == "reconstruct":
+        output = Path(args.output).resolve() if args.output else None
+        print(
+            reconstruct_job(
+                cfg,
+                jobs_root=jobs_root,
+                job_id=args.job_id,
+                output_root=output,
+            )
+        )
+        return 0
+    raise ValueError(f"unsupported job command: {args.job_command}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lichess-pipeline")
     parser.add_argument("--config", default="config/research.yaml")
@@ -1140,6 +1183,28 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-games", type=int)
     run.add_argument("--max-moves", type=int)
     run.add_argument("--max-errors", type=int, default=100)
+    job = sub.add_parser(
+        "job",
+        help="create and reconstruct privacy-safe distributed Stockfish jobs",
+    )
+    job_commands = job.add_subparsers(dest="job_command", required=True)
+    job_create = job_commands.add_parser(
+        "create", help="create public task shards and the private reconstruction map"
+    )
+    job_create.add_argument("--input", help="moves_model dataset root")
+    job_create.add_argument("--jobs-root", help="coordinator jobs directory")
+    job_create.add_argument("--shards", type=int, default=1024)
+    job_status_parser = job_commands.add_parser(
+        "status", help="show provisional returned-result coverage"
+    )
+    job_status_parser.add_argument("--job-id", required=True)
+    job_status_parser.add_argument("--jobs-root", help="coordinator jobs directory")
+    job_reconstruct = job_commands.add_parser(
+        "reconstruct", help="validate complete results and reconstruct final Parquet"
+    )
+    job_reconstruct.add_argument("--job-id", required=True)
+    job_reconstruct.add_argument("--jobs-root", help="coordinator jobs directory")
+    job_reconstruct.add_argument("--output", help="reconstructed output directory")
     return parser
 
 
@@ -1158,6 +1223,7 @@ def main(argv: list[str] | None = None) -> None:
         "validate": command_validate,
         "stockfish": command_stockfish,
         "run": command_run,
+        "job": command_job,
     }
     try:
         code = commands[args.command](args, cfg)

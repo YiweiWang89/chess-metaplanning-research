@@ -398,6 +398,36 @@ Realized VOC is the high-depth best evaluation minus the high-depth root evaluat
 the move preferred at low depth. All scores use the mover's perspective; mate scores
 use the configured centipawn conversion. Raw and capped forms are retained.
 
+## Distributed Stockfish coordinator
+
+This repository owns the authoritative coordinator side of future distributed engine
+work. It can create privacy-safe tasks from `moves_model`, track returned Parquet rows,
+validate complete coverage, and reconstruct the engine-only and enriched datasets. It
+does not yet contain the separate cross-platform worker application.
+
+Create a job with a chosen number of deterministic shards:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline job create --shards 1024
+```
+
+The command writes Git-ignored coordinator state under `data/jobs/<job-id>/`. Only
+`job.json` and assigned files under `shards/` are public worker inputs. The `private/`
+directory and the complete `moves_model` must not be shared.
+
+After worker result Parquet is placed under the job's `results/` directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline job status --job-id <job-id>
+.\.venv\Scripts\python.exe -m lichess_pipeline job reconstruct --job-id <job-id>
+```
+
+Reconstruction requires every expected task exactly once with matching Stockfish
+version and settings. It writes atomically to the job's isolated `reconstructed/`
+directory and never overwrites the behavioral source data. The complete coordinator
+and future-worker boundary is documented in
+`docs/project/DISTRIBUTED_STOCKFISH_COORDINATOR.md`.
+
 ## Existing analysis
 
 The earlier scripts expect locally held, git-ignored files:
