@@ -1,5 +1,0 @@
-outcome,spec,time_main,voc_main,interaction,inter_se,inter_p,sig,n
-match,base,-0.4652,-0.1465,0.046,0.0098,0.0,***,85327
-match,+difficulty,-0.4069,-0.3354,0.0715,0.0153,0.0,***,85327
-cpl,base,19.1418,49.3244,-4.4291,1.4943,0.003,***,85327
-cpl,+difficulty,22.6498,44.7675,-4.0557,1.4656,0.0057,***,85327

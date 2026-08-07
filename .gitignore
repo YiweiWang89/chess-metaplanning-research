@@ -37,6 +37,15 @@ node_modules/
 package.json
 package-lock.json
 
+# ---- Local engine-enriched data (too large for GitHub) ----
+moves_model_enriched/
+moves_stockfish/
+*.duckdb
+*.duckdb.wal
+
+# ---- Stockfish shard worker tool (distributed separately) ----
+stockfish-shard-worker-v0.3.1/
+
 # ---- OS / editor cruft ----
 .DS_Store
 .vscode/*.log
