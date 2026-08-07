@@ -5,7 +5,8 @@ decision time predicts move quality. It now contains two layers:
 
 - `src/lichess_pipeline/`: acquisition and behavioral-data cleaning for official
   Lichess monthly database dumps.
-- `analysis/`: the earlier statistical analysis of locally prepared Blitz CSVs.
+- `analysis/`: the statistical analysis of the engine-enriched, multi-time-control
+  dataset (H1–H5). See `analysis/README.md` for a per-script guide.
 
 The ingestion pipeline does **not** use the per-game Lichess API. It is prepared for
 the standard rated monthly files at <https://database.lichess.org/standard/>:
@@ -46,7 +47,7 @@ On Unix-like systems, activate with `source .venv/bin/activate`.
 ## Repository layout
 
 ```text
-analysis/       Historical statistical analysis and its published outputs
+analysis/       Statistical analysis (H1-H5) + outputs; see analysis/README.md
 config/         Research and Stockfish configuration
 data/           Raw, interim, processed, manifest, and log data layers
 docs/           Project documents, dataset notes, and reference papers
