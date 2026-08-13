@@ -31,7 +31,7 @@ games only when White or Black is sampled.
 
 ## Commands
 
-The defaults in `config/research.yaml` are 50 eligible games and 1,000 sampled accounts.
+The defaults in `config/research.yaml` are 50 eligible games and 5,000 sampled accounts.
 Run the census:
 
 ```powershell
@@ -42,7 +42,7 @@ Overrides are explicit:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline player-sample census `
-  --min-games 50 --target-players 1000
+  --min-games 50 --target-players 5000
 ```
 
 After inspecting the census manifest and selected-player table, perform the selective

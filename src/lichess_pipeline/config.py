@@ -87,7 +87,7 @@ class PlayerSamplingConfig:
     """Defaults for the optional repeated-player research design."""
 
     minimum_eligible_games: int = 50
-    target_players: int = 1_000
+    target_players: int = 5_000
     random_seed: int = 20260719
     root: Path = Path("data/player_sampling")
 

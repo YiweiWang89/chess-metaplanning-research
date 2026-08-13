@@ -54,7 +54,7 @@ sampling:
 # Optional repeated-player design. This does not alter the existing game sample.
 player_sampling:
   minimum_eligible_games: 50
-  target_players: 1000
+  target_players: 5000
   random_seed: 20260719
   root: "data/player_sampling"
 

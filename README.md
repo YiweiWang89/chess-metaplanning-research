@@ -356,7 +356,7 @@ player-level metaplanning estimates, use the separate two-pass workflow:
 
 ```powershell
 .\.venv\Scripts\python.exe -m lichess_pipeline player-sample census `
-  --min-games 50 --target-players 1000
+  --min-games 50 --target-players 5000
 .\.venv\Scripts\python.exe -m lichess_pipeline player-sample clean
 ```
 
