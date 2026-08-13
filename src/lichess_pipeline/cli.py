@@ -34,6 +34,7 @@ from lichess_pipeline.pgn_parser import (
     iter_parsed_games,
     iter_systematic_parsed_games,
 )
+from lichess_pipeline.player_sampling import run_player_census, run_player_clean
 from lichess_pipeline.quality_checks import (
     validate_move,
     validate_parquet_schema,
@@ -1122,6 +1123,43 @@ def command_job(args: argparse.Namespace, cfg: ResearchConfig) -> int:
     raise ValueError(f"unsupported job command: {args.job_command}")
 
 
+def command_player_sample(args: argparse.Namespace, cfg: ResearchConfig) -> int:
+    """Run the census or selective full-clean pass for repeated-player research."""
+    months = _months(args.months, cfg)
+    artifacts = plan_artifacts(cfg, months)
+    missing = [artifact.local_path for artifact in artifacts if not artifact.local_path.exists()]
+    if missing:
+        raise FileNotFoundError(
+            "source files are absent:\n" + "\n".join(f"  {path}" for path in missing)
+        )
+    sources = [(artifact.month, artifact.local_path) for artifact in artifacts]
+    root = Path(args.root).resolve() if args.root else cfg.player_sampling.root.resolve()
+    if args.player_sample_command == "census":
+        minimum = args.min_games or cfg.player_sampling.minimum_eligible_games
+        target = args.target_players or cfg.player_sampling.target_players
+        print(
+            run_player_census(
+                cfg,
+                sources=sources,
+                minimum_games=minimum,
+                target_players=target,
+                output_root=root / "census",
+            )
+        )
+        return 0
+    if args.player_sample_command == "clean":
+        print(
+            run_player_clean(
+                cfg,
+                sources=sources,
+                census_root=root / "census",
+                output_root=root / "processed",
+            )
+        )
+        return 0
+    raise ValueError(f"unsupported player-sample command: {args.player_sample_command}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lichess-pipeline")
     parser.add_argument("--config", default="config/research.yaml")
@@ -1205,6 +1243,25 @@ def build_parser() -> argparse.ArgumentParser:
     job_reconstruct.add_argument("--job-id", required=True)
     job_reconstruct.add_argument("--jobs-root", help="coordinator jobs directory")
     job_reconstruct.add_argument("--output", help="reconstructed output directory")
+    player_sample = sub.add_parser(
+        "player-sample",
+        help="census active accounts, sample them, and selectively clean their games",
+    )
+    player_commands = player_sample.add_subparsers(
+        dest="player_sample_command", required=True
+    )
+    player_census = player_commands.add_parser(
+        "census", help="screen every game and deterministically sample eligible accounts"
+    )
+    player_census.add_argument("--months", nargs="+")
+    player_census.add_argument("--min-games", type=int)
+    player_census.add_argument("--target-players", type=int)
+    player_census.add_argument("--root", help="player-sampling artifact directory")
+    player_clean = player_commands.add_parser(
+        "clean", help="fully parse only games involving the sampled accounts"
+    )
+    player_clean.add_argument("--months", nargs="+")
+    player_clean.add_argument("--root", help="player-sampling artifact directory")
     return parser
 
 
@@ -1224,6 +1281,7 @@ def main(argv: list[str] | None = None) -> None:
         "stockfish": command_stockfish,
         "run": command_run,
         "job": command_job,
+        "player-sample": command_player_sample,
     }
     try:
         code = commands[args.command](args, cfg)

@@ -349,6 +349,25 @@ Game IDs and URLs can be disabled independently. Researchers should publish only
 minimum identifiers necessary for reproducibility and follow their ethics/privacy
 review requirements.
 
+## Optional repeated-player sample
+
+The original `clean` command remains a representative game-centered sample. For
+player-level metaplanning estimates, use the separate two-pass workflow:
+
+```powershell
+.\.venv\Scripts\python.exe -m lichess_pipeline player-sample census `
+  --min-games 50 --target-players 1000
+.\.venv\Scripts\python.exe -m lichess_pipeline player-sample clean
+```
+
+The census streams all configured archives, applies game-level eligibility rules, counts
+eligible games per registered account, and deterministically samples accounts. The clean
+pass then fully parses only their games and retains only decisions made by sampled
+accounts. Outputs are isolated under `data/player_sampling/`; the existing datasets are
+not overwritten and Stockfish is not started automatically. See
+[`docs/project/PLAYER_CENTERED_SAMPLING.md`](docs/project/PLAYER_CENTERED_SAMPLING.md) for
+the design, artifacts, interpretation, and limitations.
+
 ## Stockfish 18 enrichment
 
 Stockfish is a separate, explicit stage. Cleaning never starts an engine and the

@@ -83,6 +83,22 @@ class SamplingConfig:
 
 
 @dataclass(frozen=True)
+class PlayerSamplingConfig:
+    """Defaults for the optional repeated-player research design."""
+
+    minimum_eligible_games: int = 50
+    target_players: int = 1_000
+    random_seed: int = 20260719
+    root: Path = Path("data/player_sampling")
+
+    def __post_init__(self) -> None:
+        if self.minimum_eligible_games <= 0:
+            raise ValueError("player_sampling.minimum_eligible_games must be positive")
+        if self.target_players <= 0:
+            raise ValueError("player_sampling.target_players must be positive")
+
+
+@dataclass(frozen=True)
 class FilterConfig:
     analysis_time_control_groups: tuple[str, ...] = ("Blitz", "Rapid", "Classical")
     standard_chess_only: bool = True
@@ -159,6 +175,7 @@ class ResearchConfig:
     source: SourceConfig
     paths: PathsConfig = field(default_factory=PathsConfig)
     sampling: SamplingConfig = field(default_factory=SamplingConfig)
+    player_sampling: PlayerSamplingConfig = field(default_factory=PlayerSamplingConfig)
     filters: FilterConfig = field(default_factory=FilterConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
@@ -206,6 +223,9 @@ def load_config(
     source_data["months"] = tuple(source_data.get("months", ()))
     sampling_data = _section(raw, "sampling")
     sampling_data["elo_bands"] = tuple(sampling_data.get("elo_bands", ()))
+    player_sampling_data = _section(raw, "player_sampling")
+    if "root" in player_sampling_data:
+        player_sampling_data["root"] = (root / player_sampling_data["root"]).resolve()
     filters_data = _section(raw, "filters")
     if "analysis_time_control_groups" in filters_data:
         filters_data["analysis_time_control_groups"] = tuple(
@@ -234,6 +254,7 @@ def load_config(
         source=SourceConfig(**source_data),
         paths=paths,
         sampling=SamplingConfig(**sampling_data),
+        player_sampling=PlayerSamplingConfig(**player_sampling_data),
         filters=FilterConfig(**filters_data),
         output=OutputConfig(**_section(raw, "output")),
         privacy=PrivacyConfig(**_section(raw, "privacy")),

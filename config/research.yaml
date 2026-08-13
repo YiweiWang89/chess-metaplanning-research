@@ -51,6 +51,13 @@ sampling:
   elo_bands: [0, 1200, 1600, 2000, 10000]
   oversample_groups: {Rapid: 1.0, Classical: 1.0}
 
+# Optional repeated-player design. This does not alter the existing game sample.
+player_sampling:
+  minimum_eligible_games: 50
+  target_players: 1000
+  random_seed: 20260719
+  root: "data/player_sampling"
+
 filters:
   analysis_time_control_groups: ["Blitz", "Rapid", "Classical"]
   standard_chess_only: true
