@@ -96,26 +96,47 @@ def rq3(df):
          "difficulty-sensitive.")
     note("")
 
-    # --- Descriptive moderation figure: quality vs time by VOC tercile ---
+    # --- Moderation figure: the *slope* (penalty), not the level ---------
+    # Each VOC tercile is normalised to its value at the fastest decile, so all
+    # lines start at 0 and the DOWNWARD/UPWARD movement IS the time penalty.
+    # This isolates the moderation (slope) from the level (high-VOC positions are
+    # just harder), which is what RQ3 is about.
     d = df[[cfg.TIME_RAW, cfg.MATCH, cfg.CPL, "voc_tercile"]].copy()
     d["dt"] = pd.qcut(d[cfg.TIME_RAW].rank(method="first"), 10, labels=False) + 1
     g = d.groupby(["voc_tercile", "dt"], observed=True).agg(
         t=(cfg.TIME_RAW, "mean"), match=(cfg.MATCH, "mean"),
         cpl=(cfg.CPL, "mean")).reset_index()
+    base = g[g["dt"] == 1].set_index("voc_tercile")
+    g["tc_str"] = g["voc_tercile"].astype(str)
+    bm = dict(zip(base.index.astype(str), base["match"]))
+    bc = dict(zip(base.index.astype(str), base["cpl"]))
+    g["match_d"] = g["match"].astype(float) - g["tc_str"].map(bm)
+    g["cpl_d"] = g["cpl"].astype(float) - g["tc_str"].map(bc)
     fig, ax = plt.subplots(1, 2, figsize=(13, 4.8))
     for lvl in ["low", "medium", "high"]:
         gg = g[g["voc_tercile"] == lvl]
-        ax[0].plot(gg["t"], gg["match"], "o-", color=cfg.VOC_COLORS[lvl], label=f"{lvl} VOC")
-        ax[1].plot(gg["t"], gg["cpl"], "o-", color=cfg.VOC_COLORS[lvl], label=f"{lvl} VOC")
+        ax[0].plot(gg["t"], gg["match_d"], "o-", color=cfg.VOC_COLORS[lvl],
+                   label=f"{lvl} VOC")
+        ax[1].plot(gg["t"], gg["cpl_d"], "o-", color=cfg.VOC_COLORS[lvl],
+                   label=f"{lvl} VOC")
     for a in ax:
         a.set_xscale("log"); a.set_xlabel("decision time (s)")
-    ax[0].set(ylabel="best-move match rate", title="(a) Match vs time by VOC")
-    ax[1].set(ylabel="mean centipawn loss (cp)", title="(b) CPL vs time by VOC")
+        a.axhline(0, color="gray", ls="--", lw=1)
+    ax[0].set(ylabel="change in match rate vs fastest moves",
+              title="(a) Match penalty (flatter = smaller penalty)")
+    ax[1].set(ylabel="change in centipawn loss vs fastest moves",
+              title="(b) CPL penalty (flatter = smaller penalty)")
     ax[0].legend(title="position VOC")
-    fig.suptitle("Figure M1. The time penalty is smaller when VOC is high (RQ3)", y=1.02)
+    fig.suptitle("Figure M1. Longer thinking hurts LESS when VOC is high — "
+                 "high-VOC lines are flatter (RQ3)", y=1.02)
     fig.tight_layout()
     fig.savefig(cfg.FIG_DIR / "mech_fig1_rq3_moderation.png"); plt.close(fig)
     print("  [figure] mech_fig1_rq3_moderation.png")
+    note("_Figure M1 shows the time *penalty* (change from the fastest moves), not "
+         "the level: the high-VOC line is clearly flatter, i.e. thinking longer is "
+         "less damaging when computation is valuable. Note that for centipawn loss "
+         "this moderation weakens once evaluation-gap difficulty is controlled "
+         "(see table), so it is cleanest on the best-move-match outcome._")
 
 
 # ============================================================================

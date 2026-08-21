@@ -130,9 +130,10 @@ def fig_coef_evolution(match_tab, cpl_tab):
         a.set_xticks(list(x)); a.set_xticklabels(tab.index, rotation=20, ha="right")
         a.set(title=title, ylabel=ylab)
 
-    panel(ax[0], match_tab, "(a) Best-move match (logit)", "log-odds coef (95% CI)",
-          cfg.OK_GREEN)
-    panel(ax[1], cpl_tab, "(b) Centipawn loss (OLS)", "cp coef (95% CI)", cfg.BAD_RED)
+    panel(ax[0], match_tab, "(a) Best-move match (logit)",
+          "log-odds coef (95% CI)\n↓ more negative = worse", cfg.OK_GREEN)
+    panel(ax[1], cpl_tab, "(b) Centipawn loss (OLS)",
+          "cp coef (95% CI)\n↑ more positive = worse", cfg.BAD_RED)
     fig.suptitle("Figure B1. Decision-time effect survives difficulty controls",
                  y=1.02)
     fig.tight_layout()
@@ -144,8 +145,10 @@ def fig_within_tc(match_tc, cpl_tc):
     fig, ax = plt.subplots(1, 2, figsize=(12, 4.6))
     x = range(len(cfg.TC_ORDER))
     for a, tab, title, ylab in [
-        (ax[0], match_tc, "(a) Match: log(time) coef by TC", "log-odds coef (95% CI)"),
-        (ax[1], cpl_tc, "(b) CPL: log(time) coef by TC", "cp coef (95% CI)")]:
+        (ax[0], match_tc, "(a) Match: log(time) coef by TC",
+         "log-odds coef (95% CI)\n↓ more negative = worse"),
+        (ax[1], cpl_tc, "(b) CPL: log(time) coef by TC",
+         "cp coef (95% CI)\n↑ more positive = worse")]:
         tab = tab.reindex(cfg.TC_ORDER)
         cols = [cfg.TC_COLORS[t] for t in cfg.TC_ORDER]
         a.errorbar(x, tab["coef"],
@@ -160,6 +163,36 @@ def fig_within_tc(match_tc, cpl_tc):
     fig.tight_layout()
     fig.savefig(cfg.FIG_DIR / "base_fig2_within_tc.png"); plt.close(fig)
     print("  [figure] base_fig2_within_tc.png")
+
+
+def fig_adjusted_h1(match_m4, cpl_m4, df):
+    """H1 main result: model-adjusted quality vs decision time (all other
+    predictors held constant) — intuitive AND controlled for difficulty/skill."""
+    dt = np.linspace(1, 30, 40)
+    grid = pd.DataFrame({
+        "log_decision_time": np.log1p(dt),
+        "elo_100": df["elo_100"].mean(),
+        "analysis_time_control_group": "Blitz",
+        "game_phase": "middlegame",
+        "legal_10": df["legal_10"].mean(),
+        "rem_100": df["rem_100"].mean(),
+        "gap_100": df["gap_100"].mean(),
+    })
+    pm, pc = match_m4.predict(grid), cpl_m4.predict(grid)
+    fig, ax = plt.subplots(1, 2, figsize=(13, 4.6))
+    ax[0].plot(dt, pm, color=cfg.OK_GREEN, lw=2.5)
+    ax[0].set(xscale="log", xlabel="decision time (s)",
+              ylabel="P(best move)   —   worse ↓",
+              title="(a) Predicted best-move match")
+    ax[1].plot(dt, pc, color=cfg.BAD_RED, lw=2.5)
+    ax[1].set(xscale="log", xlabel="decision time (s)",
+              ylabel="centipawn loss (cp)   —   worse ↑",
+              title="(b) Predicted centipawn loss")
+    fig.suptitle("Figure B3. Longer decision time predicts lower quality "
+                 "(holding skill, difficulty and time control constant)", y=1.02)
+    fig.tight_layout()
+    fig.savefig(cfg.FIG_DIR / "base_fig3_adjusted_h1.png"); plt.close(fig)
+    print("  [figure] base_fig3_adjusted_h1.png")
 
 
 # ============================================================================
@@ -178,9 +211,14 @@ def main():
     note("")
 
     note("## Pooled progressive models\n")
-    match_tab, _ = run_pooled(df, "match", *OUTCOMES["match"])
-    cpl_tab, _ = run_pooled(df, "cpl", *OUTCOMES["cpl"])
+    match_tab, match_full = run_pooled(df, "match", *OUTCOMES["match"])
+    cpl_tab, cpl_full = run_pooled(df, "cpl", *OUTCOMES["cpl"])
     fig_coef_evolution(match_tab, cpl_tab)
+    fig_adjusted_h1(match_full["M4 +difficulty"], cpl_full["M4 +difficulty"], df)
+    note("Figure B3 shows the model-adjusted H1 relationship: holding skill, "
+         "difficulty and time control constant, predicted best-move probability "
+         "falls and predicted centipawn loss rises as decision time grows.")
+    note("")
 
     note("## Within each time control (full controls)\n")
     match_tc = run_within_tc(df, cfg.MATCH, "logit")

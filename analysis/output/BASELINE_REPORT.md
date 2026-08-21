@@ -34,6 +34,8 @@ M3 +position    13.4092  0.1193  0.0  ***  13.1754  13.6430
 M4 +difficulty  20.4228  0.1126  0.0  ***  20.2022  20.6435
 ```
 
+Figure B3 shows the model-adjusted H1 relationship: holding skill, difficulty and time control constant, predicted best-move probability falls and predicted centipawn loss rises as decision time grows.
+
 ## Within each time control (full controls)
 
 Best-move match (logit), `log_decision_time` coef by time control:

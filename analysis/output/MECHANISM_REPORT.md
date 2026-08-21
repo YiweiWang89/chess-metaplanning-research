@@ -18,6 +18,7 @@ CPL (OLS)     base     12.8662   41.2954      -0.6927    0.1678  ***  6752392
 
 Interaction sign: for best-move match it is **positive** (thinking is less damaging to best-move odds when VOC is high) and **robust to the difficulty control** — H3 supported. For centipawn loss it is negative (smaller loss when VOC is high) and significant on its own, but it **loses significance once evaluation gap is added**, so on the continuous measure the VOC moderation is partly absorbed by objective difficulty. Net: H3 holds clearly for the match outcome; for CPL it is weaker and difficulty-sensitive.
 
+_Figure M1 shows the time *penalty* (change from the fastest moves), not the level: the high-VOC line is clearly flatter, i.e. thinking longer is less damaging when computation is valuable. Note that for centipawn loss this moderation weakens once evaluation-gap difficulty is controlled (see table), so it is cleanest on the best-move-match outcome._
 ## RQ4 — Do stronger players allocate time to high-VOC positions?
 
 Model: `log_decision_time ~ voc_100 * elo_100 + controls`. A positive `voc_100:elo_100` means higher-Elo players raise thinking time more per unit VOC.
