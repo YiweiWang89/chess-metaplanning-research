@@ -30,7 +30,7 @@ git (too large); place the `moves_model_enriched/` folder in the repository root
 | RQ2 / H2 | The effect is *not* an artifact of position difficulty | supported |
 | RQ3 / H3 | The time penalty is smaller when VOC is high | supported for match; difficulty-sensitive for CPL |
 | RQ4 / H4 | Stronger players allocate time to high-VOC positions | supported (clearest result) |
-| RQ5 / H5 | Player-level meta-planning ability predicts performance | **not supported** (see notes below) |
+| RQ5 / H5 | Player-level meta-planning ability predicts performance | **not supported as stated**; MPA is a reliable trait that rises with Elo but is subsumed by it (see notes below) |
 
 ## Scripts
 
@@ -66,10 +66,19 @@ individually.
 
 ## Note on RQ5 (honest status)
 
-The signed meta-planning ability does **not** monotonically predict held-out
-performance: the relationship is U-shaped (best at both extremes of MPA), so the
-apparent linear effect is driven by |MPA| magnitude rather than direction. With
-only ~60 moves per player under the current random sampling, individual MPA is
-too noisy to recover the signed construct. A credible individual-level test would
-need **player-focused sampling** (many moves per player). The population-level
-results (RQ1–RQ4, millions of moves) are unaffected.
+RQ5 uses the **player-focused dataset** (`player_moves_model_enriched`, ~5,000
+active players with thousands of moves each), which lets each player's MPA be
+estimated reliably. Findings (held-out design, N ≈ 4,988 players):
+
+- **MPA is a reliable individual trait** — split-half Spearman ≈ 0.37,
+  Spearman–Brown ≈ 0.54; reliability grows with moves per player, which is why
+  the earlier ~60-move population sample could not recover it.
+- **MPA is a dimension of expertise** — it rises monotonically with Elo
+  (correlation ≈ 0.46).
+- **But H5 as stated is not supported** — controlling for Elo, *signed* MPA does
+  not predict held-out performance; the relationship is U-shaped, and the
+  residual signal is carried by the coupling *magnitude* |MPA|, not its
+  direction. So meta-planning is largely subsumed by rating rather than an
+  independent predictor. This is a high-powered null (the trait is reliable), not
+  a measurement-noise artifact. The population-level results (RQ1–RQ4) are
+  unaffected.

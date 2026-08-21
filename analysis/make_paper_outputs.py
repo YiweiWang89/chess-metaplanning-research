@@ -221,34 +221,44 @@ def table5(df):
 # Table 6 — RQ5 held-out player-level (honest)
 # ============================================================================
 def table6():
-    df = cfg.load_moves(
+    # Player-focused dataset (~5k active players, thousands of moves each).
+    df = cfg.load_player_moves(
         columns=[cfg.MATCH, cfg.CPL, cfg.TIME_LOG, cfg.VOC, cfg.ELO, cfg.LEGAL,
-                 cfg.CLOCK_BEFORE, cfg.TC_GROUP, "player"],
-        time_controls=["Blitz", "Rapid"])
-    perf = rq5.build_player_table(df)
-    d = perf.copy()
-    lo, hi = d["mpa"].quantile([.01, .99])
-    d["mpa_w"] = d["mpa"].clip(lo, hi)
-    d["mpa_z"] = (d["mpa_w"] - d["mpa_w"].mean()) / d["mpa_w"].std()
+                 cfg.CLOCK_BEFORE, cfg.TC_GROUP, "player"])
+    df["is_rapid"] = (df[cfg.TC_GROUP] == "Rapid").astype(int)
+    rng = np.random.default_rng(7)
+    df["fold"] = rng.integers(0, 2, len(df))
+    design = ["voc_100", "legal_10", "rem_100", "is_rapid"]
+    A, nA = rq5.per_player_slopes(df[df.fold == 0], design, cfg.TIME_LOG)
+    B, nB = rq5.per_player_slopes(df[df.fold == 1], design, cfg.TIME_LOG)
+    ok = (nA >= 50) & (nB >= 50)
+    g = df[df.fold == 1].groupby("player", observed=True)         # held-out half
+    d = pd.DataFrame({
+        "mpa": rq5.winsor(A[ok]), "elo": g[cfg.ELO].mean(),
+        "match": g[cfg.MATCH].mean(), "cpl": g[cfg.CPL].mean(),
+        "blunder": g[cfg.CPL].apply(lambda s: (s >= 300).mean()),
+    }).dropna()
+    d["mpa_z"] = (d["mpa"] - d["mpa"].mean()) / d["mpa"].std()
     d["mpa_abs"] = d["mpa_z"].abs()
     d["elo_100"] = d["elo"] / 100.0
-    d["log_n"] = np.log(d["n_moves"])
     rows = []
-    for y, lbl in [("match_rate", "Match rate"), ("mean_cpl", "Mean CPL"),
-                   ("blunder_rate", "Blunder rate")]:
-        lin = smf.ols(f"{y} ~ mpa_z + elo_100 + log_n", data=d).fit(cov_type="HC1")
-        quad = smf.ols(f"{y} ~ mpa_z + I(mpa_z**2) + elo_100 + log_n",
-                       data=d).fit(cov_type="HC1")
+    for y, lbl in [("match", "Best-move match"), ("cpl", "Centipawn loss"),
+                   ("blunder", "Blunder rate (CPL≥300)")]:
+        lin = smf.ols(f"{y} ~ mpa_z + elo_100", data=d).fit(cov_type="HC1")
+        quad = smf.ols(f"{y} ~ mpa_z + I(mpa_z**2) + elo_100", data=d).fit(cov_type="HC1")
+        ab = smf.ols(f"{y} ~ mpa_abs + elo_100", data=d).fit(cov_type="HC1")
         rows.append({"Held-out outcome": lbl,
-                     "Signed MPA (SE)":
-                         f"{lin.params['mpa_z']:.4f}{stars(lin.pvalues['mpa_z'])} "
-                         f"({lin.bse['mpa_z']:.4f})",
-                     "MPA² (U-shape) p": f"{quad.pvalues['I(mpa_z ** 2)']:.3f}"})
+                     "Signed MPA (+1SD)":
+                         f"{lin.params['mpa_z']:+.4f}{stars(lin.pvalues['mpa_z'])}",
+                     "MPA² (U-shape) p": f"{quad.pvalues['I(mpa_z ** 2)']:.3f}",
+                     "|MPA| (+1SD)":
+                         f"{ab.params['mpa_abs']:+.4f}{stars(ab.pvalues['mpa_abs'])}"})
     tab = pd.DataFrame(rows).set_index("Held-out outcome")
     write(tab, "table6_rq5_player",
-          f"Table 6. Player-level meta-planning (RQ5, held-out design, "
-          f"N = {len(d):,} players). Signed MPA does not monotonically predict "
-          f"performance (significant MPA-squared term = U-shape); H5 not supported.")
+          f"Table 6. Player-level meta-planning (RQ5, player-focused data, held-out "
+          f"design, N = {len(d):,} players). Signed MPA does not predict held-out "
+          f"performance beyond Elo (U-shape: significant MPA-squared term); the "
+          f"coupling magnitude |MPA| does. H5 not supported as stated.")
 
 
 # ============================================================================
