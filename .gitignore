@@ -39,6 +39,7 @@ package-lock.json
 
 # ---- Local engine-enriched data (too large for GitHub) ----
 moves_model_enriched/
+player_moves_model_enriched/
 moves_stockfish/
 *.duckdb
 *.duckdb.wal

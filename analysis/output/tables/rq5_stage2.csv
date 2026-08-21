@@ -1,4 +1,4 @@
-outcome,MPA_z_coef,se,p,sig,elo_coef,R2,note
-best-move match rate,0.00092,0.00067,0.1726,,0.00715,0.07,higher = better
-mean centipawn loss,-1.25343,0.26118,0.0,***,-4.1824,0.13,lower = better
-blunder rate (CPL≥300),-0.00135,0.00032,0.0,***,-0.00471,0.107,lower = better
+held-out outcome,signed MPA (+1SD),MPA² p,|MPA|
+Best-move match,+0.0003,0.000,+0.0066***
+Centipawn loss,-0.1955,0.000,-3.1744***
+Blunder rate (CPL≥300),-0.0004,0.000,-0.0029***

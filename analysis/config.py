@@ -31,6 +31,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Engine-enriched, multi-time-control dataset (git-ignored; local only).
 ENRICHED_DATA = PROJECT_ROOT / "moves_model_enriched"
 
+# Player-focused engine-enriched dataset for the individual-level (H5) analysis:
+# ~5k active players kept with all their moves (~46M rows). git-ignored.
+PLAYER_ENRICHED = PROJECT_ROOT / "player_moves_model_enriched" / "moves_model_enriched"
+
 OUTPUT_DIR = PROJECT_ROOT / "analysis" / "output"
 FIG_DIR = OUTPUT_DIR / "figures"
 TABLE_DIR = OUTPUT_DIR / "tables"
@@ -149,6 +153,33 @@ def load_moves(columns=None, time_controls=None, sample_frac=None, seed=7):
     df = dataset.to_table(columns=cols, filter=flt).to_pandas()
     if sample_frac is not None and 0 < sample_frac < 1:
         df = df.sample(frac=sample_frac, random_state=seed).reset_index(drop=True)
+    return prepare(df)
+
+
+def load_player_moves(columns=None, time_controls=("Blitz", "Rapid")):
+    """Load the PLAYER-FOCUSED enriched dataset for the H5 analysis.
+
+    Restricted to time_controls (default Blitz+Rapid; Classical too thin), with
+    engine-error rows (sf_error not null) removed, then prepared.
+    """
+    import pyarrow.dataset as ds
+    import pyarrow.compute as pc
+
+    cols = list(columns) if columns is not None else list(ANALYSIS_COLUMNS)
+    if "sf_error" not in cols:
+        cols = cols + ["sf_error"]
+    dataset = ds.dataset(PLAYER_ENRICHED, format="parquet", partitioning="hive")
+    available = set(dataset.schema.names)
+    cols = [c for c in cols if c in available]
+
+    flt = pc.field("sf_error").is_null()
+    if time_controls is not None:
+        flt = flt & pc.field(TC_GROUP).isin(list(time_controls))
+    df = dataset.to_table(columns=cols, filter=flt).to_pandas()
+    # Belt-and-suspenders: drop any empty-string sf_error too.
+    if "sf_error" in df:
+        df = df[df["sf_error"].isna() | (df["sf_error"].astype(str).str.strip() == "")]
+        df = df.drop(columns=["sf_error"])
     return prepare(df)
 
 
