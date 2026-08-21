@@ -162,23 +162,56 @@ def fig4_mpa_curves(df, full):
     grp[m >= q90] = "high MPA"
     sub = df[df["player"].isin(grp.index)].copy()
     sub["grp"] = sub["player"].map(grp)
-    vb = [-0.01, 0.01, 0.25, 0.75, 1.5, 3.0, 10.0]     # voc_100 units
-    labels = ["0", "1-25", "26-75", "76-150", "151-300", "300+"]
+    # Centre each player's decision time on their OWN average, so the curves show
+    # how they RE-ALLOCATE time by VOC (the slope), not overall fast/slow level.
+    sub["time_c"] = sub[cfg.TIME_RAW] - sub.groupby("player")[cfg.TIME_RAW].transform("mean")
+    # Stop at 151-300: the 300+ bin is rare (2.4%) and a distinct "forced /
+    # time-pressure" regime (see Figure R7), which would muddy the slope story.
+    vb = [-0.01, 0.01, 0.25, 0.75, 1.5, 3.0]           # voc_100 units
+    labels = ["0", "1-25", "26-75", "76-150", "151-300"]
     sub["vb"] = pd.cut(sub["voc_100"], bins=vb, labels=labels)
-    curve = sub.groupby(["grp", "vb"], observed=True)[cfg.TIME_RAW].mean()
+    curve = sub.groupby(["grp", "vb"], observed=True)["time_c"].mean()
     colors = {"high MPA": "#2E7D46", "mid MPA": "#888888", "low MPA": "#C1483A"}
     fig, ax = plt.subplots(figsize=(7.8, 4.8))
     for g in ["high MPA", "mid MPA", "low MPA"]:
         c = curve[g].reindex(labels)
         ax.plot(range(len(labels)), c.values, "o-", color=colors[g], lw=2,
                 markersize=6, label=g)
+    ax.axhline(0, color="gray", ls="--", lw=1)
     ax.set_xticks(range(len(labels))); ax.set_xticklabels(labels)
-    ax.set(xlabel="position VOC (cp)", ylabel="mean decision time (s)",
+    ax.set(xlabel="position VOC (cp)",
+           ylabel="decision time vs player's own average (s)",
            title="Figure R4. What meta-planning looks like (top/mid/bottom MPA)")
     ax.legend(title="MPA group")
     fig.tight_layout()
     fig.savefig(cfg.FIG_DIR / "rq5_fig4_mpa_curves.png"); plt.close(fig)
     print("  [figure] rq5_fig4_mpa_curves.png")
+
+
+def fig7_extreme_voc(df):
+    """Why decision time FALLS at the very highest VOC: those positions are more
+    forced (fewer legal moves) and occur under more time pressure."""
+    vb = [-1, 0, 25, 75, 150, 300, 1000]
+    labels = ["0", "1-25", "26-75", "76-150", "151-300", "300+"]
+    d = df.assign(vb=pd.cut(df[cfg.VOC], bins=vb, labels=labels))
+    g = d.groupby("vb", observed=True).agg(
+        dec=(cfg.TIME_RAW, "mean"), legal=(cfg.LEGAL, "mean"),
+        clock=(cfg.CLOCK_BEFORE, "mean"))
+    fig, ax = plt.subplots(1, 3, figsize=(15, 4.4))
+    x = range(len(labels))
+    for a, col, ylab, ttl, color in [
+        (ax[0], "dec", "mean decision time (s)", "(a) Decision time", "#3C6E9E"),
+        (ax[1], "legal", "mean legal moves", "(b) Legal moves (↓ = forced)", "#2E7D46"),
+        (ax[2], "clock", "mean remaining time (s)", "(c) Remaining clock", "#C1483A")]:
+        a.plot(x, g[col].reindex(labels).values, "o-", color=color, lw=2, markersize=6)
+        a.axvline(4.5, color="gray", ls=":", lw=1)   # mark the 300+ regime
+        a.set_xticks(list(x)); a.set_xticklabels(labels, rotation=25)
+        a.set(title=ttl, ylabel=ylab, xlabel="position VOC (cp)")
+    fig.suptitle("Figure R7. At extreme VOC, positions are more forced and time-"
+                 "pressured — so players move faster", y=1.03)
+    fig.tight_layout()
+    fig.savefig(cfg.FIG_DIR / "rq5_fig7_extreme_voc.png"); plt.close(fig)
+    print("  [figure] rq5_fig7_extreme_voc.png")
 
 
 def _quintile_resid(perf, key):
@@ -263,8 +296,14 @@ def main():
     note("- Figure R3 shows MPA rises with Elo but retains real variance within a "
          "given rating — meta-planning is *part of* skill, not identical to it.")
     fig4_mpa_curves(df, full)
-    note("- Figure R4 makes it concrete: high-MPA players lengthen thinking clearly "
-         "as VOC rises; mid-MPA players are flatter; low-MPA players barely respond.")
+    note("- Figure R4 makes it concrete (relative to each player's own average, "
+         "shown up to VOC 300): high-MPA players keep adding time as VOC rises; "
+         "low-MPA players stop sustaining it.")
+    fig7_extreme_voc(df)
+    note("- Aside (Figure R7): decision time rises with VOC but FALLS at the very "
+         "highest VOC (>300 cp, only 2.4% of moves). Those positions have fewer "
+         "legal moves (more forced) and less remaining time, so players move "
+         "faster — a distinct regime, which is why R4 is drawn up to 300 only.")
     note("")
 
     # ---- 3. H5 — does MPA predict held-out performance beyond Elo? ------
