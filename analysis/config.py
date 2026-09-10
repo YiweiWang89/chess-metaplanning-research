@@ -76,6 +76,18 @@ PHASE = "game_phase"
 CLOCK_BEFORE = "clock_before_estimated_seconds"
 WEIGHT = "sampling_weight"
 
+
+def player_key(name: str | None) -> str | None:
+    """Return the case-insensitive player identifier used during sampling.
+
+    Keep the display spelling in ``player`` for auditability, but use this key
+    whenever repeated observations are grouped into an individual player.
+    """
+    normalized = (name or "").strip()
+    if not normalized or normalized.lower() in {"?", "-", "anonymous", "anon"}:
+        return None
+    return normalized.casefold()
+
 # Standard column set pulled for the analysis (keeps memory bounded).
 ANALYSIS_COLUMNS = [
     "sample_month", "game_id", "ply", "player", "opponent",
@@ -180,7 +192,12 @@ def load_player_moves(columns=None, time_controls=("Blitz", "Rapid")):
     if "sf_error" in df:
         df = df[df["sf_error"].isna() | (df["sf_error"].astype(str).str.strip() == "")]
         df = df.drop(columns=["sf_error"])
-    return prepare(df)
+    df = prepare(df)
+    if "player" in df:
+        df["player_key"] = df["player"].map(player_key)
+        if df["player_key"].isna().any():
+            raise ValueError("player-focused data contains an invalid registered player name")
+    return df
 
 
 def prepare(df):

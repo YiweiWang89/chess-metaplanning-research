@@ -45,7 +45,12 @@ def write(df, name, caption, index=True):
     (PAPER / f"{name}.tex").write_text(
         df.to_latex(index=index, escape=True, caption=caption, label=f"tab:{name}"))
     df.to_csv(PAPER / f"{name}.csv", index=index)
-    print(f"  [table] {(PAPER / f'{name}.md').relative_to(cfg.PROJECT_ROOT)}")
+    path = PAPER / f"{name}.md"
+    try:
+        display_path = path.relative_to(cfg.PROJECT_ROOT)
+    except ValueError:
+        display_path = path
+    print(f"  [table] {display_path}")
 
 
 def fit(df, formula, kind):
@@ -232,7 +237,7 @@ def table6():
     A, nA = rq5.per_player_slopes(df[df.fold == 0], design, cfg.TIME_LOG)
     B, nB = rq5.per_player_slopes(df[df.fold == 1], design, cfg.TIME_LOG)
     ok = (nA >= 50) & (nB >= 50)
-    g = df[df.fold == 1].groupby("player", observed=True)         # held-out half
+    g = df[df.fold == 1].groupby(rq5.PLAYER_GROUP, observed=True)  # held-out half
     d = pd.DataFrame({
         "mpa": rq5.winsor(A[ok]), "elo": g[cfg.ELO].mean(),
         "match": g[cfg.MATCH].mean(), "cpl": g[cfg.CPL].mean(),

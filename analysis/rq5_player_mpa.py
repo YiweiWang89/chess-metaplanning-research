@@ -42,6 +42,7 @@ MIN_FOLD = 50           # min moves per fold for a usable per-player slope
 BLUNDER_CP = 300        # capped CPL threshold for a blunder
 SEED = 7
 DESIGN = ["voc_100", "legal_10", "rem_100", "is_rapid"]
+PLAYER_GROUP = "player_key"
 
 
 def note(line: str = "") -> None:
@@ -53,7 +54,7 @@ def stars(p):
     return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.10 else ""
 
 
-def per_player_slopes(df, design, target, group="player"):
+def per_player_slopes(df, design, target, group=PLAYER_GROUP):
     """Vectorised per-player OLS; return (slope_on_design[0], n) per group."""
     df = df.sort_values(group)
     X = df[design].to_numpy()
@@ -103,8 +104,8 @@ def fig1_reliability(full, wr, r_spear):
 
 def fig2_reliability_curve(df):
     d = df.sample(frac=1, random_state=SEED).reset_index(drop=True)
-    d["r"] = d.groupby("player").cumcount()
-    d["cnt"] = d.groupby("player")["r"].transform("size")
+    d["r"] = d.groupby(PLAYER_GROUP).cumcount()
+    d["cnt"] = d.groupby(PLAYER_GROUP)["r"].transform("size")
     rows = []
     for n in [25, 50, 100, 200, 400, 800, 1500]:
         elig = d[d["cnt"] >= 2 * n]
@@ -152,7 +153,7 @@ def fig3_mpa_vs_elo(full, elo):
 
 
 def fig4_mpa_curves(df, full):
-    counts = df.groupby("player").size()
+    counts = df.groupby(PLAYER_GROUP).size()
     big = counts[counts >= 2000].index
     m = winsor(full)[big].dropna()
     q10, q90 = m.quantile([0.10, 0.90])
@@ -160,11 +161,14 @@ def fig4_mpa_curves(df, full):
     grp[m <= q10] = "low MPA"
     grp[(m > q10) & (m < q90)] = "mid MPA"
     grp[m >= q90] = "high MPA"
-    sub = df[df["player"].isin(grp.index)].copy()
-    sub["grp"] = sub["player"].map(grp)
+    sub = df[df[PLAYER_GROUP].isin(grp.index)].copy()
+    sub["grp"] = sub[PLAYER_GROUP].map(grp)
     # Centre each player's decision time on their OWN average, so the curves show
     # how they RE-ALLOCATE time by VOC (the slope), not overall fast/slow level.
-    sub["time_c"] = sub[cfg.TIME_RAW] - sub.groupby("player")[cfg.TIME_RAW].transform("mean")
+    sub["time_c"] = (
+        sub[cfg.TIME_RAW]
+        - sub.groupby(PLAYER_GROUP)[cfg.TIME_RAW].transform("mean")
+    )
     # Stop at 151-300: the 300+ bin is rare (2.4%) and a distinct "forced /
     # time-pressure" regime (see Figure R7), which would muddy the slope story.
     vb = [-0.01, 0.01, 0.25, 0.75, 1.5, 3.0]           # voc_100 units
@@ -256,13 +260,13 @@ def main():
     df["is_rapid"] = (df[cfg.TC_GROUP] == "Rapid").astype(int)
     rng = np.random.default_rng(SEED)
     df["fold"] = rng.integers(0, 2, len(df))
-    note(f"## Data: {len(df):,} moves, {df['player'].nunique():,} players "
+    note(f"## Data: {len(df):,} moves, {df[PLAYER_GROUP].nunique():,} players "
          f"(Blitz+Rapid, engine errors removed)\n")
 
     A, nA = per_player_slopes(df[df.fold == 0], DESIGN, cfg.TIME_LOG)
     B, nB = per_player_slopes(df[df.fold == 1], DESIGN, cfg.TIME_LOG)
     full, nFull = per_player_slopes(df, DESIGN, cfg.TIME_LOG)
-    elo = df.groupby("player")[cfg.ELO].mean()
+    elo = df.groupby(PLAYER_GROUP)[cfg.ELO].mean()
 
     # ---- 1. Reliability -------------------------------------------------
     note("## 1. Is meta-planning ability a stable individual trait?\n")
@@ -308,7 +312,7 @@ def main():
 
     # ---- 3. H5 — does MPA predict held-out performance beyond Elo? ------
     note("## 3. Does MPA predict held-out performance beyond Elo? (H5)\n")
-    g = df[df.fold == 1].groupby("player", observed=True)
+    g = df[df.fold == 1].groupby(PLAYER_GROUP, observed=True)
     perf = pd.DataFrame({
         "mpa": winsor(A[ok]), "elo": g[cfg.ELO].mean(),
         "match": g[cfg.MATCH].mean(), "cpl": g[cfg.CPL].mean(),
@@ -370,7 +374,11 @@ def main():
 
     path = cfg.OUTPUT_DIR / "RQ5_REPORT.md"
     path.write_text("\n".join(REPORT) + "\n")
-    print(f"\nWrote report: {path.relative_to(cfg.PROJECT_ROOT)}")
+    try:
+        display_path = path.relative_to(cfg.PROJECT_ROOT)
+    except ValueError:
+        display_path = path
+    print(f"\nWrote report: {display_path}")
 
 
 if __name__ == "__main__":
