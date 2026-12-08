@@ -1,0 +1,8 @@
+,log_decision_time,sf_best_move_match,sf_centipawn_loss_capped,sf_voc_cp_capped,legal_moves_count,player_elo,decision_time_share_of_clock
+log_decision_time,1.0,-0.149,0.182,0.053,0.308,-0.078,0.547
+sf_best_move_match,-0.149,1.0,-0.793,-0.199,-0.078,0.05,-0.126
+sf_centipawn_loss_capped,0.182,-0.793,1.0,0.15,0.126,-0.075,0.139
+sf_voc_cp_capped,0.053,-0.199,0.15,1.0,0.008,-0.024,0.05
+legal_moves_count,0.308,-0.078,0.126,0.008,1.0,0.058,0.084
+player_elo,-0.078,0.05,-0.075,-0.024,0.058,1.0,0.086
+decision_time_share_of_clock,0.547,-0.126,0.139,0.05,0.084,0.086,1.0

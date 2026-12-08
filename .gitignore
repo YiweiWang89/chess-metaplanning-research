@@ -5,10 +5,30 @@ Dataset/*.zst
 *.csv.gz
 *.zst
 *.pgn
+!tests/fixtures/*.pgn
+
+# ---- New streaming pipeline outputs (directories retained via .gitkeep) ----
+data/raw/*
+data/interim/*
+data/processed/*
+data/manifests/*
+data/logs/*
+data/jobs/*
+data/*.duckdb
+data/*.duckdb.wal
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+!data/manifests/.gitkeep
+!data/logs/.gitkeep
+!data/jobs/.gitkeep
 
 # ---- Python virtual env & caches ----
 .venv/
 __pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 *.pyc
 *.pyo
 
@@ -17,9 +37,25 @@ node_modules/
 package.json
 package-lock.json
 
+# ---- Local engine-enriched data (too large for GitHub) ----
+moves_model_enriched/
+player_moves_model_enriched/
+moves_stockfish/
+*.duckdb
+*.duckdb.wal
+
+# ---- Stockfish shard worker tool (distributed separately) ----
+stockfish-shard-worker-v0.3.1/
+
 # ---- OS / editor cruft ----
 .DS_Store
 .vscode/*.log
 
 # ---- Large binary docs (optional; comment out to include) ----
 # *.docx
+
+# Repeated-player and distributed worker data
+data/player_sampling/
+data/worker-bundles/
+*.parquet
+*.zip

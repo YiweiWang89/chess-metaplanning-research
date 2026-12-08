@@ -1,0 +1,2 @@
+split_unit,seed,eligible_moves,unique_games,games_fold_0,games_fold_1,players_before_fold_requirement,players_after_fold_requirement,minimum_moves_per_fold,games_crossing_folds
+game,7,46107323,2227995,1114526,1113469,4987,4979,50,0

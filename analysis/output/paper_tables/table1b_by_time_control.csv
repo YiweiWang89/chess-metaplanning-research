@@ -1,0 +1,4 @@
+analysis_time_control_group,Moves,Median Elo,Median dec. time (s),Match rate,Median CPL
+Blitz,5059327,1676.0,3.0,0.372,12.0
+Rapid,1629921,1553.0,6.0,0.376,10.0
+Classical,63144,1619.0,10.0,0.389,6.0

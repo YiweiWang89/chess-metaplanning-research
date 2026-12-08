@@ -1,0 +1,91 @@
+# Preliminary defaults: every scientific threshold is intentionally configurable.
+stockfish_config: "config/stockfish.yaml"
+
+source:
+  base_url: "https://database.lichess.org/standard"
+  # Exactly six study months, spaced across two calendar years.
+  months: ["2025-08", "2025-10", "2025-12", "2026-01", "2026-03", "2026-06"]
+  download_backend: "https"
+  verify_sha256: true
+  request_timeout_seconds: 60
+  # Verified 2026-07-28 against the official index, counts.txt, and sha256sums.txt.
+  monthly_metadata:
+    "2025-08":
+      compressed_size: 30247581773
+      expected_games: 92695519
+      expected_sha256: "39de4ab061de99ccbd38d7d4d6d16c8cbb365edf16134e4531aa82549b1109dc"
+    "2025-10":
+      compressed_size: 29858966473
+      expected_games: 91549148
+      expected_sha256: "6413e848a709aa5208a68094346ebe19cad39f36e67b57387374f2e935a308ac"
+    "2025-12":
+      compressed_size: 30751318794
+      expected_games: 94847276
+      expected_sha256: "44fab31508a84c0f3e442c1118148799b80a28ea25f632bc22ec32b3d4448f46"
+    "2026-01":
+      compressed_size: 30661381578
+      expected_games: 94604722
+      expected_sha256: "53388f5c5be7eb2c3ce4d5071d7453a35ada6cea4f965bc6118cf1edb05e40e5"
+    "2026-03":
+      compressed_size: 29351713061
+      expected_games: 90074196
+      expected_sha256: "d3adc2bcc58e85f4398ece2f7f8ea422c5ec5269a7d2921257bc31c5b914180f"
+    "2026-06":
+      compressed_size: 28241946492
+      expected_games: 86483328
+      expected_sha256: "8fd81071f56511e7546cb77e38db5cf32f7e8a437fb906e26959cc064d8b1f79"
+
+paths:
+  raw: "data/raw"
+  interim: "data/interim"
+  processed: "data/processed"
+  manifests: "data/manifests"
+  logs: "data/logs"
+
+sampling:
+  strategy: "stratified_reservoir"
+  random_seed: 20260719
+  target_games_per_month: 50000
+  target_games_per_time_control: null
+  allocation: "equal"
+  elo_bands: [0, 1200, 1600, 2000, 10000]
+  oversample_groups: {Rapid: 1.0, Classical: 1.0}
+
+# Optional repeated-player design. This does not alter the existing game sample.
+player_sampling:
+  minimum_eligible_games: 50
+  target_players: 5000
+  random_seed: 20260719
+  root: "data/player_sampling"
+
+filters:
+  analysis_time_control_groups: ["Blitz", "Rapid", "Classical"]
+  standard_chess_only: true
+  rated_only: true
+  require_clock_data: true
+  allow_correspondence: false
+  allow_unknown_time_control: false
+  minimum_completed_plies: 30
+  exclude_first_player_moves: 15
+  exclude_one_legal_move_positions: true
+  remove_premove_like_moves: true
+  premove_threshold_seconds: 0.10
+  exclude_abnormal_clock_records: true
+  clock_rounding_tolerance_seconds: 0.10
+  extreme_elo_low: 400
+  extreme_elo_high: 3500
+  retain_flagged_moves: true
+  # A game enters games_analysis only when this fraction of plies has clock data.
+  minimum_clock_coverage_rate: 1.0
+
+output:
+  parquet_batch_rows: 50000
+  parquet_row_group_rows: 100000
+  compression: "zstd"
+  write_inspection_csv_rows: 0
+
+privacy:
+  hash_usernames: false
+  salt_environment_variable: "LICHESS_RESEARCH_HASH_SALT"
+  retain_game_ids: true
+  retain_site_urls: true

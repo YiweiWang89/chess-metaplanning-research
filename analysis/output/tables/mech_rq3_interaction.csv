@@ -1,0 +1,5 @@
+outcome,spec,time_main,voc_main,interaction,inter_se,sig,n
+Match (logit),base,-0.4221,-0.1459,0.0211,0.0012,***,6752392
+Match (logit),+diff,-0.3696,-0.2517,0.0318,0.0013,***,6752392
+CPL (OLS),base,12.8662,41.2954,-0.6927,0.1678,***,6752392
+CPL (OLS),+diff,18.8828,35.1562,-0.102,0.1644,,6752392

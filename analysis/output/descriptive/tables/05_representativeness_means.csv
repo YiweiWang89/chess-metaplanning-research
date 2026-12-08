@@ -1,5 +1,0 @@
-variable,full_mean,sample_mean,full_std,sample_std
-player_elo,1637.31,1636.744,368.776,368.23
-decision_time_seconds,5.076,5.083,6.399,6.392
-log_decision_time,1.474,1.474,0.773,0.773
-legal_moves_count,30.322,30.404,12.129,12.079

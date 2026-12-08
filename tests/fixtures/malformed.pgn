@@ -1,0 +1,8 @@
+[Event "Broken game"]
+[Site "https://lichess.org/broken00"]
+[White "Broken"]
+[Black "Input"]
+[Result "*"]
+[TimeControl "180+0"]
+
+1. e4 e5 2. ThisIsNotAMove ???
