@@ -25,12 +25,11 @@ Raw rated standard PGN archives are available from the [Lichess Open Database](h
 
 The population-level dataset contains 6,752,392 engine-enriched moves. The separate player-centered sample contains 46,494,313 decisions before exclusion of engine errors and subsequent analysis filters. Stockfish 18 uses depths 1 and 12.
 
-Large source and processed datasets are not tracked by Git. The analysis expects the following partitioned Parquet datasets relative to the repository root:
+Large source and processed datasets are not tracked by Git. The statistical analyses use the following partitioned Parquet datasets, located relative to the local repository root:
 
-- `moves_model_enriched/`
-- `player_moves_model_enriched/moves_model_enriched/`
+moves_model_enriched/
 
-Access to the exact processed datasets must be arranged separately; this repository does not currently provide public download links for them.
+player_moves_model_enriched/moves_model_enriched/
 
 ## Setup
 
